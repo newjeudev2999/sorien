@@ -26,6 +26,6 @@ function start() {
 }
 export default async (req: IncomingMessage, res: ServerResponse) => {
   relayer ??= start()
-  if (!relayer) return void res.writeHead(503, { 'content-type': 'application/json' }).end(json({ error: 'Private trading is not open yet', missing }))
+  if (!relayer) return void res.writeHead(503, { 'content-type': 'application/json' }).end(json({ error: 'Private trading is not open yet', missing, found: Object.keys(process.env).filter(k => /REDIS|KV_|UPSTASH|STORAGE/.test(k)) }))
   await relayer.handle(req, res)
 }
