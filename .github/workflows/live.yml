@@ -18,10 +18,14 @@ jobs:
           echo "paused $(cast call $V 'paused()(bool)')  owner $(cast call $V 'owner()(address)')  gate $(cast call $V 'gate()(address)')"
           echo "relayer $R has $(cast balance --ether $R) HYPE"
           echo "gas price $(cast gas-price)"
-          K=$(cast call $V "verifier()(address)"); P=contracts/test/proof.json
-          PUB="[$(jq -r '.pub|join(",")' $P)]"
-          D=$(cast calldata "verify(bytes,uint256[10])" "$(jq -r .proof $P)" "$PUB")
-          # Too long for a command line, so it is sent as a file.
-          rpc() { jq -n --rawfile d <(printf %s "$D") --arg to "$K" --arg f "$R" --arg m "$1" '{jsonrpc:"2.0",id:1,method:$m,params:([{from:$f,to:$to,data:$d}]+(if $m=="eth_call" then ["latest"] else [] end))}' | curl -sS -H 'content-type: application/json' --data-binary @- $ETH_RPC_URL; }
-          echo "real proof accepted: $(rpc eth_call)"
-          echo "gas to check it, data included: $(rpc eth_estimateGas)"
+          K=$(cast call $V "verifier()(address)") R=$R python3 - <<'PY'
+          import json, os, subprocess
+          p = json.load(open('contracts/test/proof.json')); w = lambda x: '%064x' % int(x, 0) if isinstance(x, str) else '%064x' % x
+          proof = p['proof'][2:]; sel = subprocess.check_output(['cast', 'sig', 'verify(bytes,uint256[10])'], text=True).strip()
+          data = sel + w(352) + ''.join(w(x) for x in p['pub']) + w(len(proof) // 2) + proof + '0' * (-len(proof) % 64)
+          def rpc(m, *extra):
+              body = json.dumps({'jsonrpc': '2.0', 'id': 1, 'method': m, 'params': [{'from': os.environ['R'], 'to': os.environ['K'], 'data': data}, *extra]})
+              return subprocess.run(['curl', '-sS', '-H', 'content-type: application/json', '--data-binary', '@-', os.environ['ETH_RPC_URL']], input=body, text=True, capture_output=True).stdout[:300]
+          print('real proof accepted:', rpc('eth_call', 'latest'))
+          g = rpc('eth_estimateGas'); print('gas to check it, data included:', int(json.loads(g)['result'], 16) if 'result' in g else g)
+          PY
