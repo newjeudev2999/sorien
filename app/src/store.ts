@@ -1,0 +1,243 @@
+import { useSyncExternalStore } from 'react'
+import { createPublicClient, createWalletClient, defineChain, formatEther, http, isAddress, keccak256, concat, toHex, type Hex, type PublicClient } from 'viem'
+import { generatePrivateKey, privateKeyToAccount } from 'viem/accounts'
+import { Chain, balances, gateAbi, type Contracts } from './zk/chain'
+import { HYPE, complete, depositBlinding, depositPartial, deriveAccount, encryptNote, nullifierOf, parseAddress, partialOf, toAddress, type Note, type Signer, type View } from './zk/core'
+import { pickNotes, prove, type Action, type Prover } from './zk/prove'
+
+export type Coin = { address: Hex; name: string; symbol: string; imageUrl: string | null; priceUsd: number; price: string; marketCapUsd: number; volume24hUsd: number; change24hPct: number | null; holders: number; quote: { native: boolean; usd: number } }
+export type Candle = { t: number; open: string; high: string; low: string; close: string }
+type Config = { chainId: number; rpc: string; api: string; relayer: string | null; contracts: Contracts | null }
+export type Info = { relayer: Hex; fees: { trade: bigint; enter: bigint; ride: bigint }; nextFerry: number; waiting: Record<string, number>; cap: bigint; exposure: bigint; feeBps: bigint; minRiders: bigint; ferries: bigint; paused: boolean }
+export type Ticket = { id: string; size: string; to: Hex; nullifiers: string[]; state: 'waiting' | 'left' | 'gone' }
+export type Rules = { coin: Hex; symbol: string; dip: number; spend: string; times: number; profit: number; stop: number; ref: number; bought: number; entries: number[]; on: boolean }
+export const SIZES = ['0.1', '0.5', '1']
+
+const json = (x: unknown) => JSON.stringify(x, (_, v) => (typeof v === 'bigint' ? `${v}n` : v))
+const unjson = (s: string) => JSON.parse(s, (_, v) => (typeof v === 'string' && /^\d{1,80}n$/.test(v) ? BigInt(v.slice(0, -1)) : v))
+const disk = {
+  get<T>(k: string, d: T): T { try { const v = localStorage.getItem('sorien.' + k); return v ? unjson(v) : d } catch { return d } },
+  set(k: string, v: unknown) { try { localStorage.setItem('sorien.' + k, json(v)) } catch { /* private mode */ } },
+}
+const sleep = (ms: number) => new Promise(r => setTimeout(r, ms))
+export const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase()
+
+class Store {
+  cfg!: Config; pub!: PublicClient; chain: Chain | null = null
+  coins: Coin[] = []; coin: Coin | null = null; coinsError = ''
+  info: Info | null = null
+  seed: Hex | null = disk.get<Hex | null>('seed', null)
+  notes: Note[] = []; pocket: Note[] = []
+  tickets: Ticket[] = disk.get('tickets', []); rules: Rules | null = disk.get('rules', null)
+  log: { at: number; text: string }[] = disk.get('log', [])
+  step = ''; synced = false; syncError = ''; boxIndex = disk.get('box', 0); v = 0
+  private subs = new Set<() => void>(); private agentBusy = false
+  subscribe = (f: () => void) => { this.subs.add(f); return () => this.subs.delete(f) }
+  bump() { this.v++; this.subs.forEach(f => f()) }
+
+  async start() {
+    this.cfg = await (await fetch('/config.json')).json()
+    const chain = defineChain({ id: this.cfg.chainId, name: 'Elysium', nativeCurrency: { name: 'HYPE', symbol: 'HYPE', decimals: 18 }, rpcUrls: { default: { http: [this.cfg.rpc] } } })
+    this.pub = createPublicClient({ chain, transport: http(this.cfg.rpc) }) as PublicClient
+    if (this.cfg.contracts) this.chain = new Chain(this.pub, this.cfg.contracts, this.cfg.chainId)
+    this.bump(); void this.loadCoins(); void this.refresh()
+    setInterval(() => void this.loadCoins(), 15_000); setInterval(() => void this.refresh(), 8_000); setInterval(() => void this.agent(), 12_000)
+  }
+  async loadCoins(search?: string) {
+    try {
+      const q = search ? `search=${encodeURIComponent(search)}&` : ''
+      const r = await fetch(`${this.cfg.api}/api/tokens?${q}sort=volume&limit=60`); if (!r.ok) throw new Error()
+      const j = await r.json(); const list = (Array.isArray(j) ? j : Object.values(j).find(Array.isArray) ?? []) as Coin[]
+      const native = list.filter(c => c.quote?.native && isAddress(c.address, { strict: false }))
+      this.coinsError = ''
+      if (search) return native
+      this.coins = native; this.coin = (this.coin && native.find(c => same(c.address, this.coin!.address))) || this.coin || native[0] || null
+    } catch { this.coinsError = 'Montra prices are not loading. Retrying.' }
+    this.bump(); return this.coins
+  }
+  async candles(a: Hex, interval: string): Promise<Candle[]> {
+    const r = await fetch(`${this.cfg.api}/api/tokens/${a.toLowerCase()}/candles?interval=${interval}&limit=300`); if (!r.ok) throw new Error()
+    const j = await r.json(); return (Array.isArray(j) ? j : Object.values(j).find(Array.isArray) ?? []) as Candle[]
+  }
+  async call(path: string, b?: unknown) {
+    if (!this.cfg.relayer) throw new Error('Private trading is not open yet')
+    let r: Response
+    try { r = await fetch(this.cfg.relayer + path, b ? { method: 'POST', headers: { 'content-type': 'application/json' }, body: json(b) } : undefined) } catch { throw new Error('The relayer is not answering. Your balance is safe, try again in a minute.') }
+    const j = unjson(await r.text()); if (!r.ok) throw Object.assign(new Error(ERR[j.error] ?? j.error), { status: r.status }); return j
+  }
+  get keys() { return this.seed ? deriveAccount(this.seed) : null }
+  get agentKeys() { return this.seed ? deriveAccount(this.seed, 1) : null }
+  private cache: { seed: Hex | null; main?: ReturnType<typeof deriveAccount>; agent?: ReturnType<typeof deriveAccount> } = { seed: null }
+  accounts() {
+    if (!this.seed) return null
+    if (this.cache.seed !== this.seed) this.cache = { seed: this.seed, main: deriveAccount(this.seed), agent: deriveAccount(this.seed, 1) }
+    return this.cache as Required<typeof this.cache>
+  }
+  async refresh() {
+    if (!this.chain) return
+    try { this.info = await this.call('/info') } catch { this.info = null }
+    try {
+      await this.chain.sync(); this.syncError = ''
+      const a = this.accounts()
+      if (a) {
+        for (const t of this.tickets.filter(t => t.state === 'waiting')) if (t.nullifiers.some(n => this.chain!.spent.has(BigInt(n)))) t.state = 'left'
+        disk.set('tickets', this.tickets)
+        const held = new Set(this.tickets.filter(t => t.state === 'waiting').flatMap(t => t.nullifiers))
+        const free = (v: View) => this.chain!.notes(v).filter(n => !held.has(String(nullifierOf(n, v.nullKey))))
+        this.notes = free(a.main.view); this.pocket = free(a.agent.view)
+      }
+      this.synced = true
+    } catch { this.syncError = 'Elysium is not answering. Balances may be out of date.' }
+    this.bump()
+  }
+  balance(token: Hex, notes = this.notes) { for (const [t, b] of balances(notes)) if (same(t, token)) return b; return 0n }
+
+  // ---------- account ----------
+  create() { this.use(generatePrivateKey()) }
+  restore(k: string) { const s = k.trim(); if (!/^0x[0-9a-f]{64}$/i.test(s)) throw new Error('A recovery key starts with 0x and has 64 characters after it'); this.use(s.toLowerCase() as Hex) }
+  private use(s: Hex) { this.seed = s; disk.set('seed', s); this.synced = false; this.bump(); void this.refresh() }
+  forget() { this.seed = null; this.notes = []; this.pocket = []; this.rules = null; this.tickets = []; this.log = []; for (const k of ['seed', 'rules', 'tickets', 'log', 'box']) disk.set(k, null); this.boxIndex = 0; this.bump() }
+
+  // ---------- spending ----------
+  // Proofs are made in a worker, so the page stays responsive. One at a time.
+  private worker: Worker | null = null
+  private prover: Prover = input => new Promise((ok, no) => {
+    const w = (this.worker ??= new Worker(new URL('./zk/worker.ts', import.meta.url), { type: 'module' }))
+    w.onmessage = e => (e.data.out ? ok(e.data.out) : no(new Error('Your device could not make the proof. Close other tabs and try again.')))
+    w.onerror = () => { this.worker = null; no(new Error('Your device could not make the proof. Close other tabs and try again.')) }
+    w.postMessage(input)
+  })
+  private async submit(signer: Signer, token: Hex, action: Action, path: '/relay' | '/board', say: (s: string) => void) {
+    say('Syncing'); await this.refresh()
+    if (!this.info) throw new Error('The relayer is not answering. Your balance is safe, try again in a minute.')
+    const fee = path === '/board' ? this.info.fees.ride : this.info.fees.trade
+    const notes = signer.view.account === this.accounts()!.agent.view.account ? this.pocket : this.notes
+    const inputs = pickNotes(notes, token, action.amount + (same(token, HYPE) ? fee : 0n))
+    if (!inputs) throw new Error('Not enough in your private balance, counting the network fee')
+    say('Making the proof on your device')
+    const { proof, ext } = await prove({ chainId: this.cfg.chainId, vault: this.cfg.contracts!.vault, signer, tree: this.chain!.tree, token, inputs, action, relayer: this.info.relayer, relayFee: fee }, this.prover)
+    say(path === '/board' ? 'Boarding' : 'Sending')
+    const r = await this.call(path, { proof, ext }); return { r, nullifiers: proof.nullifiers.map(String) }
+  }
+  /** The vault spends two pieces of a balance at a time. Joins small pieces first when one action needs more. */
+  private async gather(signer: Signer, need: bigint, say: (s: string) => void) {
+    for (let i = 0; i < 12; i++) {
+      const notes = (signer.view.account === this.accounts()!.agent.view.account ? this.pocket : this.notes).filter(n => same(n.token, HYPE)).sort((a, b) => (a.amount > b.amount ? -1 : 1))
+      const fee = this.info?.fees.trade ?? 0n
+      if (pickNotes(notes, HYPE, need) || notes.length < 3 || notes.reduce((t, n) => t + n.amount, 0n) < need) return
+      say('Joining small pieces of your balance')
+      await this.submit(signer, HYPE, { kind: 'send', amount: notes[0].amount + notes[1].amount - fee, to: signer.view }, '/relay', () => {}); await this.settle()
+    }
+  }
+  private async settle() { const n = this.chain!.tree.size; for (let i = 0; i < 20; i++) { await this.refresh(); if (this.chain!.tree.size > n) return; await sleep(600) } }
+  private run = async <T,>(f: (say: (s: string) => void) => Promise<T>): Promise<T> => {
+    if (this.step) throw new Error('Wait for the current action to finish')
+    const say = (s: string) => { this.step = s; this.bump() }; say('Starting')
+    try { return await f(say) } finally { this.step = ''; this.bump() }
+  }
+  fee(x: bigint) { return (x * (this.info?.feeBps ?? 50n)) / 10_000n }
+  /** What the trader ends up with, after every fee. */
+  async quote(coin: Hex, buy: boolean, amount: bigint) {
+    if (!this.chain || amount <= 0n) return 0n
+    if (buy) return this.chain.quote(coin, true, amount - this.fee(amount))
+    const g = await this.chain.quote(coin, false, amount); const n = g - this.fee(g) - (this.info?.fees.trade ?? 0n); return n > 0n ? n : 0n
+  }
+  private async swap(signer: Signer, coin: Hex, buy: boolean, amount: bigint, slip: number, say: (s: string) => void) {
+    const deadline = () => BigInt(Math.floor(Date.now() / 1000) + 180), maxFeeBps = this.info?.feeBps ?? 50n
+    const min = async (a: bigint) => { const q = await this.quote(coin, buy, a); if (q === 0n) throw new Error('This trade is too small to cover its fees'); return (q * BigInt(Math.round((100 - slip) * 100))) / 10_000n }
+    if (buy) { await this.gather(signer, amount + (this.info?.fees.trade ?? 0n), say); await this.submit(signer, HYPE, { kind: 'swap', amount, tokenOut: coin, minOut: await min(amount), deadline: deadline(), maxFeeBps }, '/relay', say); await this.settle(); return }
+    let left = amount
+    while (left > 0n) {
+      const ns = (signer.view.account === this.accounts()!.agent.view.account ? this.pocket : this.notes).filter(n => same(n.token, coin)).sort((a, b) => (a.amount > b.amount ? -1 : 1)).slice(0, 2)
+      const can = ns.reduce((t, n) => t + n.amount, 0n); const part = can < left ? can : left; if (part === 0n) break
+      await this.submit(signer, coin, { kind: 'swap', amount: part, tokenOut: HYPE, minOut: await min(part), deadline: deadline(), maxFeeBps }, '/relay', say); await this.settle(); left -= part
+    }
+  }
+  trade = (coin: Coin, buy: boolean, amount: bigint, slip: number) => this.run(say => this.swap(this.accounts()!.main.owner, coin.address, buy, amount, slip, say))
+  move = (toPocket: boolean, amount: bigint) => this.run(async say => {
+    const a = this.accounts()!; const from = toPocket ? a.main.owner : a.agent.owner
+    await this.gather(from, amount + (this.info?.fees.trade ?? 0n), say)
+    await this.submit(from, HYPE, { kind: 'send', amount, to: toPocket ? a.agent.view : a.main.view }, '/relay', say); await this.settle()
+  })
+  sendTo = (address: string, amount: bigint) => this.run(async say => {
+    const to = parseAddress(address); if (!to) throw new Error('That is not a Sorien address. They start with sorien1.')
+    await this.gather(this.accounts()!.main.owner, amount + (this.info?.fees.trade ?? 0n), say); await this.submit(this.accounts()!.main.owner, HYPE, { kind: 'send', amount, to }, '/relay', say); await this.settle()
+  })
+  withdraw = (size: bigint, recipient: Hex, ferry: boolean) => this.run(async say => {
+    const me = this.accounts()!.main.owner; await this.gather(me, size + (this.info?.fees.ride ?? 0n), say)
+    const { r, nullifiers } = await this.submit(me, HYPE, { kind: 'withdraw', amount: size, recipient }, ferry ? '/board' : '/relay', say)
+    if (ferry) { this.tickets.unshift({ id: r.ticket, size: formatEther(size), to: recipient, nullifiers, state: 'waiting' }); disk.set('tickets', this.tickets); await this.refresh() } else await this.settle()
+  })
+  get sorienAddress() { const a = this.accounts(); return a ? toAddress(a.main.view) : '' }
+
+  // ---------- deposits ----------
+  /** A refund wallet of its own for every deposit, so no wallet you use appears next to it on chain. */
+  refundKey(i: number) { return privateKeyToAccount(keccak256(concat([this.seed!, toHex(`sorien.refund.${i}`)]))) }
+  async box() {
+    const v = this.accounts()!.main.view
+    const used = (i: number) => SIZES.some(s => { const amt = BigInt(Math.round(Number(s) * 1e6)) * 10n ** 12n, c = complete(partialOf(v.account, depositBlinding(v, i)), amt, HYPE); return this.chain!.leaves.some(l => l.commitment === c) })
+    while (used(this.boxIndex)) this.boxIndex++
+    disk.set('box', this.boxIndex)
+    const i = this.boxIndex, refundTo = this.refundKey(i).address
+    const address = await this.pub.readContract({ address: this.cfg.contracts!.gate, abi: gateAbi, functionName: 'boxAddress', args: [depositPartial(v, i), refundTo] })
+    return { i, address, refundTo, balance: await this.pub.getBalance({ address }) }
+  }
+  enter = (i: number, size: bigint, tx?: string) => this.run(async say => {
+    const v = this.accounts()!.main.view; say('Bringing it into the vault')
+    await this.call('/enter', { partial: depositPartial(v, i), refundTo: this.refundKey(i).address, size, note: encryptNote({ amount: size, token: HYPE, blinding: depositBlinding(v, i) }, v), tx })
+    await this.settle()
+  })
+  refund = (i: number, to: Hex) => this.run(async say => {
+    const account = this.refundKey(i), wallet = createWalletClient({ account, chain: this.pub.chain!, transport: http(this.cfg.rpc) })
+    if ((await this.pub.getBalance({ address: account.address })) === 0n) throw new Error(`Send 0.005 HYPE for gas to ${account.address} first, then try again`)
+    say('Taking it back')
+    await this.pub.waitForTransactionReceipt({ hash: await wallet.writeContract({ address: this.cfg.contracts!.gate, abi: gateAbi, functionName: 'refund', args: [depositPartial(this.accounts()!.main.view, i), account.address] }) })
+    const bal = await this.pub.getBalance({ address: account.address }), gas = await this.pub.estimateGas({ account, to, value: 1n }), price = await this.pub.getGasPrice()
+    await this.pub.waitForTransactionReceipt({ hash: await wallet.sendTransaction({ to, value: bal - gas * price * 3n, gas: gas * 2n, gasPrice: price }) })
+  })
+
+  // ---------- agent ----------
+  // It signs with the agent key only. The proof itself refuses withdrawals and sends from that key.
+  setRules(r: Rules | null) { this.rules = r; disk.set('rules', r); this.bump(); void this.agent() }
+  private say(text: string) { this.log = [{ at: Date.now(), text }, ...this.log].slice(0, 40); disk.set('log', this.log); this.bump() }
+  /** HYPE per whole coin, from a small live quote. */
+  async price(coin: Hex) { const probe = 10n ** 16n; const out = await this.chain!.quote(coin, true, probe); return Number(probe) / Number(out) }
+  private async agent() {
+    const r = this.rules; if (!r?.on || this.agentBusy || this.step || !this.chain || !this.synced) return
+    this.agentBusy = true
+    try {
+      const me = this.accounts()!.agent.agent, p = await this.price(r.coin), held = this.balance(r.coin, this.pocket)
+      const avg = r.entries.length ? r.entries.reduce((a, b) => a + b, 0) / r.entries.length : 0
+      const spend = BigInt(Math.round(Number(r.spend) * 1e6)) * 10n ** 12n
+      if (held > 0n && avg && (p >= avg * r.profit || p <= avg * (1 - r.stop / 100))) {
+        const won = p >= avg
+        await this.run(say => this.swap(me, r.coin, false, held, 8, say))
+        this.setRulesQuiet({ ...r, entries: [], ref: p }); this.say(won ? `Sold all ${r.symbol} at ${(p / avg).toFixed(2)}x` : `Stopped out of ${r.symbol}, down ${Math.round((1 - p / avg) * 100)}%`)
+      } else if (r.bought < r.times && p <= r.ref * (1 - r.dip / 100) && this.balance(HYPE, this.pocket) >= spend + (this.info?.fees.trade ?? 0n)) {
+        await this.run(say => this.swap(me, r.coin, true, spend, 8, say))
+        this.setRulesQuiet({ ...r, bought: r.bought + 1, entries: [...r.entries, p], ref: p }); this.say(`Bought ${r.spend} HYPE of ${r.symbol} on a ${r.dip}% dip`)
+      } else if (p > r.ref && !held) this.setRulesQuiet({ ...r, ref: p })
+    } catch (e) { this.say(`Could not trade: ${(e as Error).message}`); await sleep(20_000) } finally { this.agentBusy = false }
+  }
+  private setRulesQuiet(r: Rules) { if (this.rules) { this.rules = { ...r, on: this.rules.on }; disk.set('rules', this.rules); this.bump() } }
+}
+const ERR: Record<string, string> = {
+  TooLittle: 'The price moved too much. Try again or allow more slippage.', Spent: 'That balance was just used. Wait for it to update.', Paused: 'Trading is paused. You can still withdraw.',
+  OverCap: 'The vault is full right now. Your deposit is safe at its address and you can take it back.', Expired: 'That took too long and expired. Nothing was spent.',
+}
+export const store = new Store()
+export const useStore = () => { useSyncExternalStore(store.subscribe, () => store.v); return store }
+
+// ---------- how easy is this withdrawal to trace? ----------
+export function trace(o: { ferry: boolean; size: bigint; to: string; reused: boolean }) {
+  const s = store, why: { bad: boolean; text: string }[] = []
+  const mine = s.tickets.filter(t => t.state === 'waiting' && t.size === formatEther(o.size)).length
+  const riders = Math.max(0, (s.info?.waiting[String(o.size)] ?? 0) - mine)
+  const deposits = s.chain?.leaves.filter(l => l.amount === o.size && same(l.token, HYPE)).length ?? 0
+  if (!o.ferry) why.push({ bad: true, text: 'It leaves alone, so the time stands out' })
+  else why.push({ bad: false, text: riders ? `It leaves with ${riders} other${riders > 1 ? 's' : ''} so far` : 'It leaves with at least ' + String((s.info?.minRiders ?? 5n) - 1n) + ' others' })
+  if (o.reused) why.push({ bad: true, text: 'You already withdrew to this wallet, which links the two' })
+  why.push(deposits < 10 ? { bad: true, text: `Only ${deposits} deposit${deposits === 1 ? '' : 's'} of this size so far` } : { bad: false, text: `${deposits} deposits of this size to hide among` })
+  const bad = why.filter(w => w.bad).length
+  return { level: bad >= 2 ? 'Easy to trace' : bad === 1 ? 'Possible to trace' : 'Hard to trace', bad, why }
+}

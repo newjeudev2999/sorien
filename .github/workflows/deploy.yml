@@ -1,0 +1,32 @@
+name: Deploy to Elysium
+on: { workflow_dispatch: { inputs: { relayer: { description: "Relayer wallet address", required: true }, cap: { description: "Vault limit in HYPE", default: "25" }, min_riders: { description: "People needed for a ferry", default: "5" } } } }
+permissions: { contents: write }
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: foundry-rs/foundry-toolchain@v1
+        with: { version: v1.5.1 }
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: npm ci && forge test
+        working-directory: contracts
+      - working-directory: contracts
+        env:
+          DEPLOYER_PRIVATE_KEY: ${{ secrets.DEPLOYER_PRIVATE_KEY }}
+          RELAYER: ${{ inputs.relayer }}
+          MIN_RIDERS: ${{ inputs.min_riders }}
+          CAP_HYPE: ${{ inputs.cap }}
+        run: |
+          RPC=https://rpc.elysium.kinetiq.xyz
+          export CAP=$(cast to-wei "$CAP_HYPE")
+          BLOCK=$(cast block-number --rpc-url $RPC)
+          forge build
+          forge script script/Deploy.s.sol --rpc-url $RPC --broadcast --slow | tee out.txt
+          get() { grep -oE "DEPLOYED $1 0x[0-9a-fA-F]{40}" out.txt | head -1 | cut -d' ' -f3; }
+          V=$(get vault) G=$(get gate) A=$(get adapter); test -n "$V" -a -n "$G" -a -n "$A"
+          jq --arg v $V --arg g $G --arg a $A --argjson b $BLOCK '.contracts={vault:$v,gate:$g,adapter:$a,deployBlock:$b}' ../app/public/config.json > c && mv c ../app/public/config.json
+      - run: |
+          git config user.name sorien-ci && git config user.email ci@users.noreply.github.com
+          git add app/public/config.json && git commit -m "Elysium contracts" && git push

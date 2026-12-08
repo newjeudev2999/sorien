@@ -1,1 +1,53 @@
-# sorien
+# Sorien
+
+Trade Elysium without a wallet to watch. HYPE goes into a shared vault, and you or your agent trade Montra coins from inside it.
+
+**Unaudited. Read this first.** The proofs use hashes only. There is no elliptic curve in them and no trusted setup, so the BN254 warning of 6 December 2026 doesn't apply to them. But the proof system was written for Sorien and no cryptographer has reviewed it. A mistake in it could let someone empty the vault. The vault is capped, and `HARD_CAP` can never be raised. Nobody should put in more than they can lose.
+
+## How it works
+
+1. **In.** Each deposit uses a one-time address. HYPE sent there can only become your private balance or go back to your refund wallet. Deposits come in fixed sizes: 0.1, 0.5 and 1 HYPE.
+2. **Trade.** The vault swaps in the coin's own Montra pool. The chain shows the vault trading, not who asked. The relayer sends the transaction and takes its gas from the trade.
+3. **Agent.** A pocket has two keys. The agent key can trade. The proof itself refuses to withdraw or send with it.
+4. **Out.** The ferry sends equal withdrawals together, once enough people are on board. You can also leave alone, at once.
+
+| Public | Private |
+|---|---|
+| Deposits: the wallet that paid and the size | Who made a trade |
+| Trades: the coin and the size | Balances |
+| Withdrawals: the wallet and the size | Private sends: who and how much |
+
+The relayer sees your IP address and can match it to the trades and withdrawals you send it. It keeps no request logs. Privacy depends on how many people use the vault. With a handful, it is weak.
+
+## What the owner can do
+
+Pause deposits and trades, change the cap up to `HARD_CAP`, set the fee up to 1%, and set how many people a ferry needs. The owner cannot move funds or stop a withdrawal.
+
+## Run it
+
+```
+cd contracts && npm ci && forge build && forge test
+cd ../app && npm ci && cd .. && ln -sfn app/node_modules node_modules
+node_modules/.bin/tsx e2e/run.ts                          # everything, with real proofs
+cd app && npm run build && cd .. && node_modules/.bin/tsx e2e/demo.ts   # the site on a local chain, http://127.0.0.1:4173
+```
+
+## Go live
+
+1. Add the GitHub secret `DEPLOYER_PRIVATE_KEY`. Use a new wallet with a little HYPE on Elysium.
+2. Run **Check** by hand with a live Montra coin. It trades through the real Montra contracts on a copy of Elysium.
+3. Run **Deploy to Elysium**.
+4. Host `relayer/Dockerfile` on an always-on server with one instance and a disk that survives restarts. Set `RPC_URL`, `RELAYER_PRIVATE_KEY`, `VAULT`, `GATE`, `ADAPTER`, `APP_ORIGIN`, `BLOCKED_WALLETS` and `TICKETS_FILE`.
+5. Put the relayer's URL in `app/public/config.json` and deploy `app/` on Vercel.
+
+## Known gaps
+
+- No outside review yet.
+- The proof system is our own. See `stark/README.md` for exactly what it claims.
+- Wallet signatures, Elysium itself, the bridge, and notes sent to other people still rely on ordinary curves. Don't call Sorien quantum proof.
+- A proof is 81 KB. A trade uses about 4.6M gas, most of it paying for that data. Real cost on Elysium is untested.
+- The ferry checks riders in one by one before it leaves. Check-in shows the size of each withdrawal, not where it goes.
+- Deposit screening only checks the wallet that paid directly, against the list you give it.
+- The agent runs in the browser tab.
+- A ferry ticket is remembered only on the device that boarded.
+- Only coins paired with HYPE can be traded.

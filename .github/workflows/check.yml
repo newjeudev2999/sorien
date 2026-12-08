@@ -1,0 +1,24 @@
+name: Check
+on: { push: { branches: [main] }, pull_request: {}, workflow_dispatch: { inputs: { coin: { description: "A live Montra coin paired with HYPE", required: true } } } }
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: foundry-rs/foundry-toolchain@v1
+        with: { version: v1.5.1 }
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: (cd contracts && npm ci) && (cd app && npm ci) && ln -sfn app/node_modules node_modules
+      - name: The checker and the prover match their sources
+        run: bash stark/build.sh && node stark/verifier.mjs && git diff --exit-code contracts/src/StarkVerifier.sol stark/consts.h stark/consts.json && node stark/fixture.mjs
+      - name: Change every cell of the proof table and see that a rule catches it
+        run: bash stark/audit.sh
+      - run: forge test -vv
+        working-directory: contracts
+        env:
+          ELYSIUM_RPC: ${{ github.event_name == 'workflow_dispatch' && 'https://rpc.elysium.kinetiq.xyz' || '' }}
+          COIN: ${{ inputs.coin }}
+      - run: node_modules/.bin/tsx e2e/run.ts
+      - run: npm run build
+        working-directory: app
