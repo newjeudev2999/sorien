@@ -4,8 +4,10 @@ import { existsSync, readFileSync } from 'node:fs'
 import { extname } from 'node:path'
 import { formatEther, parseAbi, parseEther, type Hex } from 'viem'
 import { stack } from './stack'
+// @ts-ignore
+import { headers } from '../scripts/csp.mjs'
 const DIST = new URL('../app/dist', import.meta.url).pathname
-const csp = JSON.parse(readFileSync(new URL('../app/vercel.json', import.meta.url).pathname, 'utf8')).headers[0].headers[0].value.replace('connect-src', 'connect-src http://127.0.0.1:*')
+const csp = headers['Content-Security-Policy'].replace('connect-src', 'connect-src http://127.0.0.1:*')
 const s = await stack(8600, 8788); const sym = ['LONGCAT', 'UNSEEN', 'BLOB'], name = ['Long cat', 'unseen', 'Blob'], HYPEUSD = 60
 const q = async (a: Hex, buy: boolean, x: bigint) => (await s.pub.readContract({ address: s.montra, abi: s.montraAbi, functionName: 'quote', args: [a, buy, x] })) as bigint
 const price = async (a: Hex) => 0.0099 / Number(formatEther(await q(a, true, parseEther('0.01'))))

@@ -5,3 +5,4 @@ contracts/broadcast
 app/dist
 tickets.json*
 .env
+.vercel

@@ -1,5 +1,5 @@
 name: Deploy to Elysium
-on: { workflow_dispatch: { inputs: { relayer: { description: "Relayer wallet address", required: true }, cap: { description: "Vault limit in HYPE", default: "25" }, min_riders: { description: "People needed for a ferry", default: "5" } } } }
+on: { workflow_dispatch: { inputs: { relayer: { description: "Relayer wallet address", default: "0xd950f12cb5b8e1d23a69d807ea85536084e8bccc" }, cap: { description: "Vault limit in HYPE", default: "5" }, min_riders: { description: "People needed for a ferry", default: "3" } } } }
 permissions: { contents: write }
 jobs:
   deploy:

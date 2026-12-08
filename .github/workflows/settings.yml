@@ -1,0 +1,20 @@
+name: Change settings
+on: { workflow_dispatch: { inputs: { cap: { description: "Vault limit in HYPE", required: true }, min_riders: { description: "People needed for a ferry", required: true, default: "3" }, fee_bps: { description: "Trading fee, 50 is 0.5%", required: true, default: "50" }, paused: { description: "Pause deposits and trades", type: boolean, default: false } } } }
+permissions: { contents: read }
+jobs:
+  change:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: foundry-rs/foundry-toolchain@v1
+        with: { version: v1.5.1 }
+      - env:
+          ETH_PRIVATE_KEY: ${{ secrets.DEPLOYER_PRIVATE_KEY }}
+          CAP_HYPE: ${{ inputs.cap }}
+          RIDERS: ${{ inputs.min_riders }}
+          FEE: ${{ inputs.fee_bps }}
+          PAUSED: ${{ inputs.paused }}
+        run: |
+          VAULT=$(jq -er .contracts.vault app/public/config.json)
+          ME=$(cast wallet address --private-key "$ETH_PRIVATE_KEY")
+          cast send "$VAULT" "configure(uint256,bool,uint256,address,uint256)" "$(cast to-wei "$CAP_HYPE")" "$PAUSED" "$FEE" "$ME" "$RIDERS" --private-key "$ETH_PRIVATE_KEY" --rpc-url https://rpc.elysium.kinetiq.xyz

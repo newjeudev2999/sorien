@@ -1,1 +1,1 @@
-{ "chainId": 99901, "rpc": "https://rpc.elysium.kinetiq.xyz", "api": "https://api.montramarkets.xyz", "relayer": null, "contracts": null }
+{ "chainId": 99901, "rpc": "https://rpc.elysium.kinetiq.xyz", "api": "https://api.montramarkets.xyz", "relayer": "/api", "contracts": null }

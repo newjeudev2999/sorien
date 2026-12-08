@@ -34,11 +34,15 @@ cd app && npm run build && cd .. && node_modules/.bin/tsx e2e/demo.ts   # the si
 
 ## Go live
 
-1. Add the GitHub secret `DEPLOYER_PRIVATE_KEY`. Use a new wallet with a little HYPE on Elysium.
+1. Add the GitHub secret `DEPLOYER_PRIVATE_KEY`. Use a new wallet with a little HYPE on Elysium. It owns the settings.
 2. Run **Check** by hand with a live Montra coin. It trades through the real Montra contracts on a copy of Elysium.
-3. Run **Deploy to Elysium**.
-4. Host `relayer/Dockerfile` on an always-on server with one instance and a disk that survives restarts. Set `RPC_URL`, `RELAYER_PRIVATE_KEY`, `VAULT`, `GATE`, `ADAPTER`, `APP_ORIGIN`, `BLOCKED_WALLETS` and `TICKETS_FILE`.
-5. Put the relayer's URL in `app/public/config.json` and deploy `app/` on Vercel.
+3. Import the repo into Vercel with the default settings. The relayer runs there too, under `/api`. Add an Upstash Redis store to the project, and add `RELAYER_PRIVATE_KEY`, a different new wallet with a little HYPE.
+4. Run **Deploy to Elysium**. It saves the contract addresses in the repo and Vercel rebuilds.
+5. Use **Change settings** to raise the limit, pause, or change how many people a ferry needs.
+
+`BLOCKED_WALLETS` and `FERRY_MINUTES` are optional. To run the relayer on your own server, use `relayer/Dockerfile` and put its URL in `app/public/config.json`.
+
+The ferry leaves when it's due and someone has the site open, or at the daily check.
 
 ## Known gaps
 
