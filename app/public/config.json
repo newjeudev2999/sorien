@@ -1,1 +1,12 @@
-{ "chainId": 99901, "rpc": "https://rpc.elysium.kinetiq.xyz", "api": "https://api.montramarkets.xyz", "relayer": "/api", "contracts": null }
+{
+  "chainId": 99901,
+  "rpc": "https://rpc.elysium.kinetiq.xyz",
+  "api": "https://api.montramarkets.xyz",
+  "relayer": "/api",
+  "contracts": {
+    "vault": "0x2069F7F6a5325eA6C950eEf17d8345966B6e186e",
+    "gate": "0x58F4f0FF57223a68C331f0491bd01aB534860ac8",
+    "adapter": "0xAE495e708665635fbbA21AeA03f4958e5f2a168b",
+    "deployBlock": 19671357
+  }
+}
