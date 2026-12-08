@@ -1,0 +1,25 @@
+name: Look at Elysium
+on: { workflow_dispatch: {} }
+permissions: { contents: read }
+jobs:
+  look:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: foundry-rs/foundry-toolchain@v1
+        with: { version: v1.5.1 }
+      - run: |
+          export ETH_RPC_URL=https://rpc.elysium.kinetiq.xyz
+          c() { jq -er ".contracts.$1" app/public/config.json; }
+          V=$(c vault) G=$(c gate); R=$(cast call $G "operator()(address)" || cast call $G "relayer()(address)")
+          for f in cap HARD_CAP exposure feeBps minRiders ferries; do echo "$f $(cast call $V "$f()(uint256)")"; done
+          echo "paused $(cast call $V 'paused()(bool)')  owner $(cast call $V 'owner()(address)')  gate $(cast call $V 'gate()(address)')"
+          echo "relayer $R has $(cast balance --ether $R) HYPE"
+          echo "gas price $(cast gas-price)"
+          K=$(cast call $V "verifier()(address)"); P=contracts/test/proof.json
+          PUB="[$(jq -r '.pub|join(",")' $P)]"
+          D=$(cast calldata "verify(bytes,uint256[10])" "$(jq -r .proof $P)" "$PUB")
+          # Too long for a command line, so it is sent as a file.
+          rpc() { jq -n --rawfile d <(printf %s "$D") --arg to "$K" --arg f "$R" --arg m "$1" '{jsonrpc:"2.0",id:1,method:$m,params:([{from:$f,to:$to,data:$d}]+(if $m=="eth_call" then ["latest"] else [] end))}' | curl -sS -H 'content-type: application/json' --data-binary @- $ETH_RPC_URL; }
+          echo "real proof accepted: $(rpc eth_call)"
+          echo "gas to check it, data included: $(rpc eth_estimateGas)"
