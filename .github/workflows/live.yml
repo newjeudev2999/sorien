@@ -11,7 +11,9 @@ jobs:
       - run: |
           export ETH_RPC_URL=https://rpc.elysium.kinetiq.xyz
           c() { jq -er ".contracts.$1" app/public/config.json; }
-          V=$(c vault) G=$(c gate); R=$(cast call $G "operator()(address)" || cast call $G "relayer()(address)")
+          V=$(c vault) G=$(c gate); R=0xd950f12cb5b8e1d23a69d807ea85536084e8bccc
+          echo "site says: $(curl -sS -w ' [%{http_code}]' https://sorien-xi.vercel.app/api/info)"
+          echo "relayer allowed $(cast call $G "isOperator(address)(bool)" $R)"
           for f in cap HARD_CAP exposure feeBps minRiders ferries; do echo "$f $(cast call $V "$f()(uint256)")"; done
           echo "paused $(cast call $V 'paused()(bool)')  owner $(cast call $V 'owner()(address)')  gate $(cast call $V 'gate()(address)')"
           echo "relayer $R has $(cast balance --ether $R) HYPE"
