@@ -65,7 +65,7 @@ function Chart({ coin }: { coin: Coin }) {
     const load = async (fit: boolean) => {
       try {
         const c = await store.candles(coin.address, iv); if (!live) return; const k = coin.quote.usd
-        const rows = c.map(x => ({ time: Math.floor(x.t / 1000), o: +x.open * k, h: +x.high * k, l: +x.low * k, c: +x.close * k, v: +((x as { volumeQuote?: string }).volumeQuote ?? 0) * k }))
+        const rows = c.map(x => ({ time: Math.floor(x.t / 1000), o: +x.open * k, h: +x.high * k, l: +x.low * k, c: +x.close * k, v: (Number((x as { volumeQuote?: string }).volumeQuote ?? 0) / 1e18) * k })) // volume comes in HYPE's smallest unit
         bars.clear(); for (const r of rows) bars.set(r.time, r)
         ser.setData(rows.map(r => ({ time: r.time as never, open: r.o, high: r.h, low: r.l, close: r.c })))
         vol.setData(rows.map(r => ({ time: r.time as never, value: r.v, color: r.c >= r.o ? 'rgba(26,15,20,.13)' : 'rgba(247,141,177,.35)' })))
