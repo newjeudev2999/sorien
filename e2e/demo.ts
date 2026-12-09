@@ -7,7 +7,7 @@ import { stack } from './stack'
 // @ts-ignore
 import { headers } from '../scripts/csp.mjs'
 const DIST = new URL('../app/dist', import.meta.url).pathname
-const csp = headers['Content-Security-Policy'].replace('connect-src', 'connect-src http://127.0.0.1:*')
+const csp = headers['Content-Security-Policy'].replace('connect-src', 'connect-src http://127.0.0.1:* http://localhost:*')
 const s = await stack(8600, 8788); const sym = ['LONGCAT', 'UNSEEN', 'BLOB'], name = ['Long cat', 'unseen', 'Blob'], HYPEUSD = 60
 const q = async (a: Hex, buy: boolean, x: bigint) => (await s.pub.readContract({ address: s.montra, abi: s.montraAbi, functionName: 'quote', args: [a, buy, x] })) as bigint
 const price = async (a: Hex) => 0.0099 / Number(formatEther(await q(a, true, parseEther('0.01'))))
@@ -16,7 +16,7 @@ const tokens = () => Promise.all(s.coins.map(async (address, i) => { const p = a
 const type: Record<string, string> = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.wasm': 'application/wasm', '.woff2': 'font/woff2', '.json': 'application/json' }
 createServer(async (req, res) => {
   const u = new URL(req.url!, 'http://x'); const J = (x: unknown) => res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify(x))
-  if (u.pathname === '/config.json') return J({ chainId: 31337, rpc: s.rpc, api: 'http://127.0.0.1:4173', relayer: s.url, contracts: s.c })
+  if (u.pathname === '/config.json') return J({ chainId: 31337, rpc: s.rpc, api: '', relayer: s.url, contracts: s.c })
   if (u.pathname === '/api/tokens') { const t = await tokens(), f = u.searchParams.get('search')?.toLowerCase(); return J({ total: 3, page: 1, pages: 1, tokens: f ? t.filter(x => (x.symbol + x.name + x.address).toLowerCase().includes(f)) : t }) }
   const m = /^\/api\/tokens\/(0x\w+)\/candles/.exec(u.pathname)
   if (m) { const now = await price(m[1] as Hex); let p = now, seed = 7 + parseInt(m[1].slice(2, 6), 16); const r = () => ((seed = (seed * 16807) % 2147483647) / 2147483647); const t0 = Math.floor(Date.now() / 900000) * 900000; const c = Array.from({ length: 120 }, (_, i) => { const close = p, open = p * (1 + (r() - 0.47) * 0.06), high = Math.max(open, close) * (1 + r() * 0.02), low = Math.min(open, close) * (1 - r() * 0.02); p = open; return { t: t0 - i * 900000, open: String(open), high: String(high), low: String(low), close: String(close) } }).reverse(); return J({ interval: '15m', candles: c }) }

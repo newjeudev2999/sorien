@@ -7,7 +7,7 @@ import { Landing } from './Landing'
 
 // The trading screen, the proofs and the chain code live in their own file. The landing page never waits for them.
 const load = () => import('./App'), Terminal = lazy(load)
-const hasAccount = () => { try { const v = localStorage.getItem('sorien.seed'); return !!v && v !== 'null' } catch { return false } }
+const hasAccount = () => { try { return localStorage.getItem('sorien.passkey') === '1' } catch { return false } }
 const wantApp = () => location.hash === '#app' || (hasAccount() && location.hash !== '#home')
 
 function Root() {

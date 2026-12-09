@@ -1,6 +1,6 @@
 import { useSyncExternalStore } from 'react'
 import { createPublicClient, createWalletClient, defineChain, formatEther, http, isAddress, keccak256, concat, toHex, type Hex, type PublicClient } from 'viem'
-import { generatePrivateKey, privateKeyToAccount } from 'viem/accounts'
+import { privateKeyToAccount } from 'viem/accounts'
 import { Chain, balances, gateAbi, type Contracts } from './zk/chain'
 import { HYPE, complete, depositBlinding, depositPartial, deriveAccount, encryptNote, nullifierOf, parseAddress, partialOf, toAddress, type Note, type Signer, type View } from './zk/core'
 import { pickNotes, prove, type Action, type Prover } from './zk/prove'
@@ -15,6 +15,21 @@ export const SIZES = ['0.1', '0.5', '1']
 
 const json = (x: unknown) => JSON.stringify(x, (_, v) => (typeof v === 'bigint' ? `${v}n` : v))
 const unjson = (s: string) => JSON.parse(s, (_, v) => (typeof v === 'string' && /^\d{1,80}n$/.test(v) ? BigInt(v.slice(0, -1)) : v))
+const session = {
+  get(): Hex | null { try { const v = sessionStorage.getItem('sorien.session'); return v && /^0x[0-9a-f]{64}$/i.test(v) ? (v as Hex) : null } catch { return null } },
+  set(v: Hex | null) { try { v ? sessionStorage.setItem('sorien.session', v) : sessionStorage.removeItem('sorien.session') } catch { /* private mode */ } },
+}
+// Earlier builds kept a raw key on the device. Passkeys replace it, so it is wiped.
+try { localStorage.removeItem('sorien.seed') } catch { /* private mode */ }
+
+// The passkey's PRF output is the account. Same passkey, same salt, same account, on every synced device.
+const SALT = new TextEncoder().encode('sorien.account.v1')
+const NO_PRF = 'This passkey can\'t hold a Sorien account. Use an up-to-date Safari, Chrome or Edge, with iCloud Keychain, Google Password Manager or another manager that supports passkey extensions.'
+const rand = () => crypto.getRandomValues(new Uint8Array(32))
+const prfOf = (c: Credential | null) => (c as PublicKeyCredential | null)?.getClientExtensionResults() as { prf?: { enabled?: boolean; results?: { first?: ArrayBuffer } } } | undefined
+export const passkeysWork = () => typeof window !== 'undefined' && !!window.PublicKeyCredential && !!navigator.credentials
+const friendly = (e: unknown) => { const n = (e as Error)?.name; return n === 'NotAllowedError' ? 'The passkey request was cancelled or timed out.' : n === 'InvalidStateError' ? 'This device already has a Sorien passkey. Sign in with it instead.' : (e as Error)?.message || 'The passkey did not work.' }
+
 const disk = {
   get<T>(k: string, d: T): T { try { const v = localStorage.getItem('sorien.' + k); return v ? unjson(v) : d } catch { return d } },
   set(k: string, v: unknown) { try { localStorage.setItem('sorien.' + k, json(v)) } catch { /* private mode */ } },
@@ -26,7 +41,9 @@ class Store {
   cfg!: Config; pub!: PublicClient; chain: Chain | null = null
   coins: Coin[] = []; coin: Coin | null = null; coinsError = ''
   info: Info | null = null
-  seed: Hex | null = disk.get<Hex | null>('seed', null)
+  // The account key lives only in this tab's memory and session. A passkey brings it back.
+  seed: Hex | null = session.get()
+  hasPasskey = (() => { try { return localStorage.getItem('sorien.passkey') === '1' } catch { return false } })()
   notes: Note[] = []; pocket: Note[] = []
   tickets: Ticket[] = disk.get('tickets', []); rules: Rules | null = disk.get('rules', null)
   log: { at: number; text: string }[] = disk.get('log', [])
@@ -94,10 +111,34 @@ class Store {
   balance(token: Hex, notes = this.notes) { for (const [t, b] of balances(notes)) if (same(t, token)) return b; return 0n }
 
   // ---------- account ----------
-  create() { this.use(generatePrivateKey()) }
-  restore(k: string) { const s = k.trim(); if (!/^0x[0-9a-f]{64}$/i.test(s)) throw new Error('A recovery key starts with 0x and has 64 characters after it'); this.use(s.toLowerCase() as Hex) }
-  private use(s: Hex) { this.seed = s; disk.set('seed', s); this.synced = false; this.bump(); void this.refresh() }
-  forget() { this.seed = null; this.notes = []; this.pocket = []; this.rules = null; this.tickets = []; this.log = []; for (const k of ['seed', 'rules', 'tickets', 'log', 'box']) disk.set(k, null); this.boxIndex = 0; this.bump() }
+  async createPasskey() {
+    if (!passkeysWork()) throw new Error('This browser has no passkeys. Try an up-to-date Safari, Chrome or Edge.')
+    try {
+      const c = await navigator.credentials.create({ publicKey: {
+        rp: { name: 'Sorien', id: location.hostname }, challenge: rand(),
+        user: { id: crypto.getRandomValues(new Uint8Array(16)), name: 'Sorien account', displayName: 'Sorien account' },
+        pubKeyCredParams: [{ type: 'public-key', alg: -7 }, { type: 'public-key', alg: -257 }],
+        authenticatorSelection: { residentKey: 'required', requireResidentKey: true, userVerification: 'required' },
+        extensions: { prf: { eval: { first: SALT } } } as AuthenticationExtensionsClientInputs,
+      } })
+      const ext = prfOf(c); if (ext?.prf?.enabled === false) throw new Error(NO_PRF)
+      // Some managers only answer on sign-in, so ask once more with the new passkey.
+      this.use(ext?.prf?.results?.first ?? await this.assert((c as PublicKeyCredential).rawId))
+    } catch (e) { throw new Error(friendly(e)) }
+  }
+  async signIn() { if (!passkeysWork()) throw new Error('This browser has no passkeys.'); try { this.use(await this.assert()) } catch (e) { throw new Error(friendly(e)) } }
+  private async assert(id?: ArrayBuffer) {
+    const c = await navigator.credentials.get({ publicKey: { challenge: rand(), rpId: location.hostname, userVerification: 'required', allowCredentials: id ? [{ type: 'public-key', id }] : [], extensions: { prf: { eval: { first: SALT } } } as AuthenticationExtensionsClientInputs } })
+    const out = prfOf(c)?.prf?.results?.first; if (!out) throw new Error(NO_PRF); return out
+  }
+  private use(out: ArrayBuffer) {
+    const seed = keccak256(concat([toHex(new Uint8Array(out)), toHex('sorien.seed.v1')]))
+    this.seed = seed; session.set(seed); this.hasPasskey = true; try { localStorage.setItem('sorien.passkey', '1') } catch { /* private mode */ }
+    this.synced = false; this.bump(); void this.refresh()
+  }
+  /** Closes the account in this tab. The passkey opens it again. */
+  lock() { this.seed = null; session.set(null); this.notes = []; this.pocket = []; this.synced = false; this.bump() }
+  forget() { session.set(null); this.hasPasskey = false; try { localStorage.removeItem('sorien.passkey') } catch { /* private mode */ } this.seed = null; this.notes = []; this.pocket = []; this.rules = null; this.tickets = []; this.log = []; for (const k of ['seed', 'rules', 'tickets', 'log', 'box']) disk.set(k, null); this.boxIndex = 0; this.bump() }
 
   // ---------- spending ----------
   // Proofs are made in a worker, so the page stays responsive. One at a time.

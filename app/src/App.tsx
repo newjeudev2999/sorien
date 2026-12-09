@@ -3,11 +3,13 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { createChart, ColorType } from 'lightweight-charts'
 import { formatEther, isAddress, parseEther, type Hex } from 'viem'
 import { HYPE } from './zk/core'
-import { SIZES, same, store, trace, useStore, type Coin, type Rules } from './store'
+import { SIZES, passkeysWork, same, store, trace, useStore, type Coin, type Rules } from './store'
 
 const usd = (n: number) => (n >= 1e6 ? `$${(n / 1e6).toFixed(2)}M` : n >= 1e3 ? `$${(n / 1e3).toFixed(1)}K` : `$${n.toFixed(n < 1 ? 4 : 2)}`)
 const num = (n: number) => (n >= 1e6 ? `${(n / 1e6).toFixed(2)}M` : n >= 1e3 ? `${(n / 1e3).toFixed(1)}K` : n >= 1 ? n.toFixed(2) : String(Number(n.toPrecision(3))))
 const amt = (b: bigint) => num(Number(formatEther(b)))
+const SUB = '₀₁₂₃₄₅₆₇₈₉'
+const price = (n: number) => { if (!(n > 0)) return '$0'; if (n >= 1) return `$${n.toLocaleString(undefined, { maximumFractionDigits: 2 })}`; if (n >= .01) return `$${n.toFixed(4)}`; const z = Math.floor(-Math.log10(n)), d = Math.round(n * 10 ** (z + 3)).toString().slice(0, 3); return `$0.0${String(z - 1).split('').map(x => SUB[+x]).join('')}${d}` }
 const short = (a: string) => `${a.slice(0, 6)}…${a.slice(-4)}`
 const toWei = (s: string) => { try { const n = parseEther(s.replace(',', '.')); return n > 0n ? n : 0n } catch { return 0n } }
 const copy = (t: string) => navigator.clipboard?.writeText(t)
@@ -22,17 +24,17 @@ function Copy({ text, children }: { text: string; children: ReactNode }) {
   return <button className="quiet" onClick={() => { void copy(text); set(true); setTimeout(() => set(false), 1400) }}>{ok ? 'Copied' : children}</button>
 }
 const Pic = ({ c }: { c: Coin }) => { const [bad, set] = useState(false); return c.imageUrl && !bad ? <img className="pic" src={c.imageUrl} alt="" loading="lazy" onError={() => set(true)} /> : <span className="pic">{c.symbol.slice(0, 1)}</span> }
-const Chg = ({ v }: { v: number | null }) => (v == null ? <span>new</span> : <span className={v >= 0 ? 'up' : 'down'}>{v >= 0 ? '+' : ''}{v.toFixed(1)}%</span>)
+const Chg = ({ v }: { v: number | null }) => (v == null ? <span className="chg">new</span> : <span className={`chg ${v >= 0 ? 'up' : 'down'}`}>{v >= 0 ? '+' : ''}{v.toFixed(1)}%</span>)
 
 function Coins({ pick }: { pick: () => void }) {
   const s = useStore(), [q, setQ] = useState(''), [found, setFound] = useState<Coin[] | null>(null)
   useEffect(() => { if (q.trim().length < 2) { setFound(null); return } let live = true; const t = setTimeout(async () => { const r = await store.loadCoins(q.trim()); if (live) setFound(r) }, 250); return () => { live = false; clearTimeout(t) } }, [q])
   const list = found ?? s.coins
   return <section className="coins" aria-label="Coins">
-    <input type="search" placeholder="Search a coin or paste its address" value={q} onChange={e => setQ(e.target.value)} aria-label="Search coins" />
+    <span className="search"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5" /><path d="m16 16 4 4" /></svg><input type="search" placeholder="Search coins or paste an address" value={q} onChange={e => setQ(e.target.value)} aria-label="Search coins" /></span><p className="label">Paired with HYPE<small>by volume</small></p>
     {s.coinsError && <p className="note bad">{s.coinsError}</p>}
     <ul>{list.map(c => <li key={c.address}><button className={s.coin && same(c.address, s.coin.address) ? 'row on' : 'row'} onClick={() => { store.coin = c; store.bump(); pick() }}>
-      <Pic c={c} /><span className="sym"><b>{c.symbol}</b><small>{c.name}</small></span><span className="r"><b>{usd(c.marketCapUsd)}</b><small><Chg v={c.change24hPct} /></small></span></button></li>)}
+      <Pic c={c} /><span className="sym"><b>{c.symbol}</b><small>{c.name}</small></span><span className="r"><b>{usd(c.marketCapUsd)}</b><Chg v={c.change24hPct} /></span></button></li>)}
       {found && !found.length && <li className="note">No coin paired with HYPE matches that.</li>}</ul>
   </section>
 }
@@ -41,14 +43,14 @@ function Chart({ coin }: { coin: Coin }) {
   const box = useRef<HTMLDivElement>(null), [iv, setIv] = useState('15m'), [msg, setMsg] = useState('')
   useEffect(() => {
     const el = box.current!; let live = true
-    const ch = createChart(el, { autoSize: true, layout: { background: { type: ColorType.Solid, color: 'transparent' }, textColor: '#7a6870', fontFamily: 'Funnel Sans Variable' }, grid: { vertLines: { visible: false }, horzLines: { color: '#e6dbe0' } }, crosshair: { vertLine: { color: '#c9b4bd' }, horzLine: { color: '#c9b4bd' } }, rightPriceScale: { borderVisible: false }, timeScale: { borderVisible: false, timeVisible: true } })
+    const ch = createChart(el, { autoSize: true, layout: { background: { type: ColorType.Solid, color: 'transparent' }, textColor: 'rgba(240,233,236,.45)', fontFamily: 'Funnel Sans Variable', fontSize: 11 }, grid: { vertLines: { visible: false }, horzLines: { color: 'rgba(255,255,255,.05)' } }, crosshair: { vertLine: { color: 'rgba(247,141,177,.45)', labelBackgroundColor: '#f78db1' }, horzLine: { color: 'rgba(247,141,177,.45)', labelBackgroundColor: '#f78db1' } }, rightPriceScale: { borderVisible: false }, timeScale: { borderVisible: false, timeVisible: true } })
     const fmt = (n: number) => usd(n * 1e9)
-    const ser = ch.addCandlestickSeries({ upColor: '#1f8a5b', downColor: '#d2405f', wickUpColor: '#1f8a5b', wickDownColor: '#d2405f', borderVisible: false, priceFormat: { type: 'custom', formatter: fmt, minMove: 1e-12 } })
+    const ser = ch.addCandlestickSeries({ upColor: '#34d399', downColor: '#fb7185', wickUpColor: '#34d399', wickDownColor: '#fb7185', borderVisible: false, priceFormat: { type: 'custom', formatter: fmt, minMove: 1e-12 } })
     const load = async (fit: boolean) => { try { const c = await store.candles(coin.address, iv); if (!live) return; const k = coin.quote.usd; ser.setData(c.map(x => ({ time: Math.floor(x.t / 1000) as never, open: +x.open * k, high: +x.high * k, low: +x.low * k, close: +x.close * k }))); setMsg(c.length ? '' : 'No trades in this range yet'); if (fit) ch.timeScale().fitContent() } catch { if (live) setMsg('The chart is not loading. Retrying.') } }
     void load(true); const t = setInterval(() => void load(false), 15_000)
     return () => { live = false; clearInterval(t); ch.remove() }
   }, [coin.address, iv])
-  return <div className="chart"><div className="seg" role="group" aria-label="Candle size">{['5m', '15m', '1h', '4h', '1d'].map(x => <button key={x} aria-pressed={x === iv} onClick={() => setIv(x)}>{x}</button>)}</div><div className="plot" ref={box} />{msg && <p className="note over">{msg}</p>}</div>
+  return <div className="chart"><div className="chart-top"><span className="live"><i />Live</span><div className="seg" role="group" aria-label="Candle size">{['5m', '15m', '1h', '4h', '1d'].map(x => <button key={x} aria-pressed={x === iv} onClick={() => setIv(x)}>{x}</button>)}</div></div><div className="plot" ref={box} />{msg && <p className="note over">{msg}</p>}</div>
 }
 
 function Trade({ coin }: { coin: Coin }) {
@@ -58,11 +60,11 @@ function Trade({ coin }: { coin: Coin }) {
   useEffect(() => { setOut(null); setQe(''); if (!wei || !s.chain) return; let live = true; const t = setTimeout(() => store.quote(coin.address, buy, wei).then(q => live && setOut(q)).catch(() => live && setQe('Montra could not price this trade')), 250); return () => { live = false; clearTimeout(t) } }, [v, buy, coin.address, s.info?.exposure])
   const fees = s.info ? (buy ? s.fee(wei) : 0n) + s.info.fees.trade : 0n
   const short_ = buy ? wei + (s.info?.fees.trade ?? 0n) > hype : wei > held || wei === 0n
-  return <div className="trade">
+  return <div className="trade card">
     <div className="seg big" role="group" aria-label="Side"><button aria-pressed={buy} onClick={() => setBuy(true)}>Buy</button><button aria-pressed={!buy} onClick={() => setBuy(false)}>Sell</button></div>
     <label className="field"><span>{buy ? 'You pay' : 'You sell'}</span><span className="in"><input inputMode="decimal" placeholder="0" value={v} onChange={e => setV(e.target.value)} /><b>{buy ? 'HYPE' : coin.symbol}</b></span></label>
     <div className="chips">{buy ? ['0.05', '0.1', '0.25', '0.5'].map(x => <button key={x} onClick={() => setV(x)}>{x}</button>) : [25, 50, 75, 100].map(p => <button key={p} disabled={!held} onClick={() => setV(formatEther((held * BigInt(p)) / 100n))}>{p}%</button>)}</div>
-    <dl><div><dt>You get about</dt><dd>{qe || (out == null ? (wei ? '…' : '0') : `${amt(out)} ${buy ? coin.symbol : 'HYPE'}`)}</dd></div><div><dt>{buy ? 'Fees, including network' : 'Network fee, already taken off'}</dt><dd>{num(Number(formatEther(fees)))} HYPE</dd></div>
+    <dl><div><dt>You get about</dt><dd className="money">{qe || (out == null ? (wei ? '…' : '0') : `${amt(out)} ${buy ? coin.symbol : 'HYPE'}`)}</dd></div><div><dt>{buy ? 'Fees, including network' : 'Network fee, already taken off'}</dt><dd>{num(Number(formatEther(fees)))} HYPE</dd></div>
       <div><dt>Slippage</dt><dd className="seg">{[2, 5, 15].map(x => <button key={x} aria-pressed={x === slip} onClick={() => setSlip(x)}>{x}%</button>)}</dd></div></dl>
     <button className="go" disabled={!!s.step || !wei || short_ || !out || s.info?.paused} onClick={() => a.go(() => store.trade(coin, buy, wei, slip), buy ? `Bought ${coin.symbol}. It is in your private balance.` : `Sold ${coin.symbol}. The HYPE is in your private balance.`)}>{s.step || (wei && short_ ? (buy ? 'Not enough HYPE' : `No ${coin.symbol} to sell`) : `${buy ? 'Buy' : 'Sell'} ${coin.symbol}`)}</button>
     {a.say}
@@ -72,8 +74,8 @@ function Trade({ coin }: { coin: Coin }) {
 function Holdings({ notes, title }: { notes?: typeof store.notes; title?: string }) {
   const s = useStore(), n = notes ?? s.notes
   const rows = useMemo(() => { const m = new Map<string, bigint>(); for (const x of n) m.set(x.token.toLowerCase(), (m.get(x.token.toLowerCase()) ?? 0n) + x.amount); return [...m].filter(([t]) => t !== HYPE.toLowerCase()) }, [n, s.v])
-  return <div className="hold"><p className="bal"><b>{amt(s.balance(HYPE, n))}</b> HYPE <small>{title ?? 'in your private balance'}</small></p>
-    {rows.length > 0 && <ul>{rows.map(([t, b]) => { const c = s.coins.find(c => same(c.address, t)); return <li key={t}><button className="row" onClick={() => { if (c) { store.coin = c; store.bump() } }}>{c ? <Pic c={c} /> : <span className="pic">?</span>}<span className="sym"><b>{c?.symbol ?? short(t)}</b><small>{amt(b)}</small></span><span className="r"><b>{c ? usd(Number(formatEther(b)) * c.priceUsd) : ''}</b></span></button></li> })}</ul>}</div>
+  return <div className="hold"><p className="bal"><small>{title ?? 'Private balance'}</small><b className="money">{amt(s.balance(HYPE, n))} <i>HYPE</i></b></p>
+    {rows.length > 0 && <ul>{rows.map(([t, b]) => { const c = s.coins.find(c => same(c.address, t)); return <li key={t}><button className="row" onClick={() => { if (c) { store.coin = c; store.bump() } }}>{c ? <Pic c={c} /> : <span className="pic">?</span>}<span className="sym"><b>{c?.symbol ?? short(t)}</b><small className="money">{amt(b)}</small></span><span className="r"><b className="money">{c ? usd(Number(formatEther(b)) * c.priceUsd) : ''}</b></span></button></li> })}</ul>}</div>
 }
 
 function Deposit() {
@@ -124,25 +126,33 @@ function Agent() {
 }
 
 function Account() {
-  const s = useStore(), [show, setShow] = useState(false), [to, setTo] = useState(''), [v, setV] = useState('0.1'), [sure, setSure] = useState(false), a = useAction()
-  return <div className="stack"><h2>Account</h2><p>Your recovery key is the only way back to your balance. Nobody can reset it.</p>
-    {show ? <><p className="addr">{s.seed}</p><Copy text={s.seed!}>Copy recovery key</Copy></> : <button onClick={() => setShow(true)}>Show recovery key</button>}
-    <h3>Send privately</h3><p>Neither of you, nor the amount, shows on chain.</p>
+  const s = useStore(), [to, setTo] = useState(''), [v, setV] = useState('0.1'), [sure, setSure] = useState(false), a = useAction()
+  return <div className="stack"><h2>Account</h2>
+    <div className="key card ink"><span className="glyph" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="8" cy="12" r="4" /><path d="M12 12h9M18 12v3M21 12v2" /></svg></span><div><b>Your passkey is your account</b><p>It lives in your password manager and syncs to your devices. There's no email and no seed phrase. If you delete the passkey, the balance can't be recovered.</p></div></div>
+    <h3>Send privately</h3><p className="note">Neither of you, nor the amount, shows on chain.</p>
     <label className="field"><span>Their Sorien address</span><span className="in"><input value={to} onChange={e => setTo(e.target.value)} placeholder="sorien1…" /></span></label>
     <label className="field"><span>Amount</span><span className="in"><input inputMode="decimal" value={v} onChange={e => setV(e.target.value)} /><b>HYPE</b></span></label>
     <button className="go" disabled={!!s.step || !toWei(v) || !to} onClick={() => a.go(() => store.sendTo(to, toWei(v)), 'Sent.')}>{s.step || 'Send'}</button>{a.say}
     <Copy text={s.sorienAddress}>Copy my Sorien address</Copy>
-    <h3>Remove from this device</h3>{sure ? <div className="two"><button onClick={() => store.forget()}>Remove it, I saved my key</button><button onClick={() => setSure(false)}>Keep it</button></div> : <button onClick={() => setSure(true)}>Remove account</button>}
+    <h3>This device</h3>
+    <div className="two"><button onClick={() => store.lock()}>Lock now</button>{sure ? <button className="danger" onClick={() => store.forget()}>Yes, forget it here</button> : <button onClick={() => setSure(true)}>Forget this device</button>}</div>
+    <p className="note">Locking closes the account in this tab. Forgetting also clears what this browser remembers. Neither deletes your passkey or your balance.</p>
   </div>
 }
 
 function Start() {
-  const s = useStore(), [k, setK] = useState(''), [old, setOld] = useState(false), [err, setErr] = useState('')
-  return <div className="stack start"><h2>Trade without a wallet to watch</h2>
-    <p>Your HYPE goes into a shared vault and you trade from inside it. People see the vault buy a coin. They don't see that it was you.</p>
+  const s = useStore(), [err, setErr] = useState(''), [busy, setBusy] = useState(''), back = s.hasPasskey
+  const run = (kind: 'new' | 'in') => { setErr(''); setBusy(kind); (kind === 'new' ? store.createPasskey() : store.signIn()).then(() => tab('Trade')).catch(e => setErr((e as Error).message)).finally(() => setBusy('')) }
+  return <div className="stack start">
+    <span className="faceid" aria-hidden="true"><svg viewBox="0 0 48 48"><path d="M6 16V10a4 4 0 0 1 4-4h6M32 6h6a4 4 0 0 1 4 4v6M42 32v6a4 4 0 0 1-4 4h-6M16 42h-6a4 4 0 0 1-4-4v-6" /><path d="M17 19v3M31 19v3M24 19v8h-2M18 32c3.5 3 8.5 3 12 0" /></svg></span>
+    <h2>{back ? 'Welcome back.' : 'Your account is a passkey.'}</h2>
+    <p>{back ? 'Open your account with Face ID, your fingerprint or your device code.' : "No email, no seed phrase, no wallet to connect. Face ID or your fingerprint opens it, and your password manager keeps it on all your devices."}</p>
+    {!passkeysWork() && <p className="note bad">This browser has no passkeys. Try an up-to-date Safari, Chrome or Edge.</p>}
+    {back ? <><button className="go" disabled={!!busy} onClick={() => run('in')}>{busy === 'in' ? 'Waiting for your passkey' : 'Sign in with passkey'}</button><button className="quiet" disabled={!!busy} onClick={() => run('new')}>Make a new account instead</button></>
+      : <><button className="go" disabled={!!busy || !s.chain} onClick={() => run('new')}>{busy === 'new' ? 'Waiting for your passkey' : 'Create with passkey'}</button><button className="quiet" disabled={!!busy} onClick={() => run('in')}>I already have one</button></>}
+    {err && <p className="note bad" role="alert">{err}</p>}
     {!s.chain && <p className="note">Private trading isn't open yet. You can look around the coins.</p>}
-    {old ? <><label className="field"><span>Recovery key</span><span className="in"><input value={k} onChange={e => setK(e.target.value)} placeholder="0x…" autoComplete="off" /></span></label>{err && <p className="note bad">{err}</p>}<button className="go" onClick={() => { try { store.restore(k) } catch (e) { setErr((e as Error).message) } }}>Open my account</button><button className="quiet" onClick={() => setOld(false)}>Make a new one instead</button></>
-      : <><button className="go" disabled={!s.chain} onClick={() => { store.create(); tab('Account') }}>Create an account</button><button className="quiet" onClick={() => setOld(true)}>I have a recovery key</button></>}</div>
+  </div>
 }
 
 function River() {
@@ -164,13 +174,23 @@ export default Terminal
 function Terminal() {
   const s = useStore(), [t, setT] = useState<(typeof TABS)[number]>('Trade'), [list, setList] = useState(false); tab = setT
   const c = s.coin
+  // Hide numbers: every balance goes behind frosted glass until you hover or press it.
+  const [veil, setVeil] = useState(() => { try { return localStorage.getItem('sorien.veil') === '1' } catch { return false } })
+  useEffect(() => { document.documentElement.classList.toggle('veiled', veil); try { localStorage.setItem('sorien.veil', veil ? '1' : '0') } catch { /* private mode */ } }, [veil])
   return <div className="app">
-    <header><a className="brand" href="#home" aria-label="Sorien home"><Seal s={32} /><Wordmark h={17} /></a><nav>{s.seed && TABS.map(x => <button key={x} aria-current={x === t ? 'page' : undefined} onClick={() => setT(x)}>{x}</button>)}</nav></header>
+    <header><a className="brand" href="#home" aria-label="Sorien home"><Seal s={32} /><Wordmark h={17} /></a>
+      <nav aria-label="Sections">{s.seed && TABS.map(x => <button key={x} aria-current={x === t ? 'page' : undefined} onClick={() => setT(x)}>{x}</button>)}</nav>
+      {s.seed && <div className="me"><button className="eye" aria-pressed={veil} aria-label={veil ? 'Show numbers' : 'Hide numbers'} title={veil ? 'Show numbers' : 'Hide numbers'} onClick={() => setVeil(!veil)}><svg viewBox="0 0 24 24" aria-hidden="true">{veil ? <><path d="M3 3l18 18" /><path d="M10.6 6.1A9.8 9.8 0 0 1 12 6c5 0 9 6 9 6a15 15 0 0 1-2.6 3.2M6.6 6.6C4.2 8.2 3 12 3 12s4 6 9 6a8.6 8.6 0 0 0 4-1" /></> : <><path d="M3 12s4-6 9-6 9 6 9 6-4 6-9 6-9-6-9-6Z" /><circle cx="12" cy="12" r="2.6" /></>}</svg></button>
+        <span className="pill"><small>Private balance</small><b className="money">{amt(s.balance(HYPE))} HYPE</b></span></div>}
+    </header>
     {s.syncError && <p className="note bad banner">{s.syncError}</p>}
     <main className={list ? 'listing' : ''}>
       <Coins pick={() => { setList(false); setT('Trade') }} />
-      <section className="mid">{c ? <><button className="coin" onClick={() => setList(!list)}><Pic c={c} /><span><b>{c.symbol}</b><small>{c.name}</small></span><em>Change coin</em></button>
-        <div className="stats"><p className="mc">{usd(c.marketCapUsd)} <Chg v={c.change24hPct} /></p><p>{usd(c.volume24hUsd)} traded today</p><p>{c.holders.toLocaleString()} holders</p><Copy text={c.address}>Copy address</Copy></div><Chart coin={c} /></> : <p className="note">{s.coinsError || 'Loading coins'}</p>}</section>
-      <section className="side">{!s.seed ? <Start /> : t === 'Trade' ? <>{c && <Trade coin={c} />}<Holdings />{s.synced && !s.notes.length && <button className="go alt" onClick={() => setT('Deposit')}>Deposit HYPE to start</button>}</> : t === 'Deposit' ? <Deposit /> : t === 'Withdraw' ? <Withdraw /> : t === 'Agent' ? <Agent /> : <Account />}</section>
+      <section className="mid">{c ? <>
+        <div className="head"><button className="coin" onClick={() => setList(!list)}><Pic c={c} /><span><b>{c.symbol}</b><small>{c.name}</small></span><em>Change</em></button>
+          <p className="px"><b>{price(c.priceUsd)}</b><Chg v={c.change24hPct} /></p></div>
+        <dl className="stats"><div><dt>Market cap</dt><dd>{usd(c.marketCapUsd)}</dd></div><div><dt>24h volume</dt><dd>{usd(c.volume24hUsd)}</dd></div><div><dt>Holders</dt><dd>{c.holders.toLocaleString()}</dd></div><div><dt>Contract</dt><dd><Copy text={c.address}>{short(c.address)}</Copy></dd></div></dl>
+        <Chart coin={c} /></> : <p className="note">{s.coinsError || 'Loading coins'}</p>}</section>
+      <section className="side">{!s.seed ? <Start /> : t === 'Trade' ? <>{c && <Trade coin={c} />}<div className="card ink wallet"><Holdings />{s.synced && !s.notes.length && <button className="go" onClick={() => setT('Deposit')}>Deposit HYPE to start</button>}</div></> : t === 'Deposit' ? <Deposit /> : t === 'Withdraw' ? <Withdraw /> : t === 'Agent' ? <Agent /> : <Account />}</section>
     </main><River /></div>
 }
