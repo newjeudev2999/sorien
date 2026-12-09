@@ -1,6 +1,6 @@
 import { Seal, Wordmark } from './brand'
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import { createChart, ColorType } from 'lightweight-charts'
+import { createChart, ColorType, CrosshairMode, LineStyle } from 'lightweight-charts'
 import { formatEther, isAddress, parseEther, type Hex } from 'viem'
 import { HYPE } from './zk/core'
 import { SIZES, passkeysWork, same, store, trace, useStore, type Coin, type Rules } from './store'
@@ -39,18 +39,52 @@ function Coins({ pick }: { pick: () => void }) {
   </section>
 }
 
+const IVS = ['1m', '5m', '15m', '1h', '4h', '1d']
+type Bar = { o: number; h: number; l: number; c: number; v: number }
 function Chart({ coin }: { coin: Coin }) {
-  const box = useRef<HTMLDivElement>(null), [iv, setIv] = useState('15m'), [msg, setMsg] = useState('')
+  const box = useRef<HTMLDivElement>(null), [iv, setIv] = useState('1m'), [msg, setMsg] = useState(''), [leg, setLeg] = useState<Bar | null>(null), last = useRef<Bar | null>(null)
   useEffect(() => {
     const el = box.current!; let live = true
-    const ch = createChart(el, { autoSize: true, layout: { background: { type: ColorType.Solid, color: 'transparent' }, textColor: 'rgba(240,233,236,.45)', fontFamily: 'Funnel Sans Variable', fontSize: 11 }, grid: { vertLines: { visible: false }, horzLines: { color: 'rgba(255,255,255,.05)' } }, crosshair: { vertLine: { color: 'rgba(247,141,177,.45)', labelBackgroundColor: '#f78db1' }, horzLine: { color: 'rgba(247,141,177,.45)', labelBackgroundColor: '#f78db1' } }, rightPriceScale: { borderVisible: false }, timeScale: { borderVisible: false, timeVisible: true } })
-    const fmt = (n: number) => usd(n * 1e9)
-    const ser = ch.addCandlestickSeries({ upColor: '#34d399', downColor: '#fb7185', wickUpColor: '#34d399', wickDownColor: '#fb7185', borderVisible: false, priceFormat: { type: 'custom', formatter: fmt, minMove: 1e-12 } })
-    const load = async (fit: boolean) => { try { const c = await store.candles(coin.address, iv); if (!live) return; const k = coin.quote.usd; ser.setData(c.map(x => ({ time: Math.floor(x.t / 1000) as never, open: +x.open * k, high: +x.high * k, low: +x.low * k, close: +x.close * k }))); setMsg(c.length ? '' : 'No trades in this range yet'); if (fit) ch.timeScale().fitContent() } catch { if (live) setMsg('The chart is not loading. Retrying.') } }
-    void load(true); const t = setInterval(() => void load(false), 15_000)
+    // One number of decimals for the whole axis, picked from the coin's price.
+    const p0 = coin.priceUsd > 0 ? coin.priceUsd : 1, dp = p0 >= 1 ? 2 : Math.min(14, Math.floor(-Math.log10(p0)) + 3)
+    const ch = createChart(el, {
+      autoSize: true,
+      layout: { background: { type: ColorType.Solid, color: 'transparent' }, textColor: '#9a8a92', fontFamily: 'Funnel Sans Variable', fontSize: 11, attributionLogo: false },
+      grid: { vertLines: { visible: false }, horzLines: { color: 'rgba(26,15,20,.05)' } },
+      crosshair: { mode: CrosshairMode.Normal, vertLine: { color: 'rgba(26,15,20,.22)', width: 1, style: LineStyle.Dashed, labelBackgroundColor: '#1a0f14' }, horzLine: { color: 'rgba(26,15,20,.22)', width: 1, style: LineStyle.Dashed, labelBackgroundColor: '#1a0f14' } },
+      rightPriceScale: { borderVisible: false, scaleMargins: { top: .1, bottom: .24 } },
+      timeScale: { borderVisible: false, timeVisible: true, barSpacing: 11, minBarSpacing: 4, rightOffset: 4 },
+      handleScale: { axisPressedMouseMove: { time: true, price: false } },
+    })
+    // Ink candles up, pink candles down: the same marks as the brand.
+    const ser = ch.addCandlestickSeries({ upColor: '#1a0f14', downColor: '#f78db1', wickUpColor: '#1a0f14', wickDownColor: '#f27aa3', borderVisible: false, priceLineColor: '#f27aa3', priceLineStyle: LineStyle.Dotted, priceFormat: { type: 'custom', formatter: (n: number) => n.toFixed(dp), minMove: 1e-14 } })
+    const vol = ch.addHistogramSeries({ priceScaleId: 'v', priceFormat: { type: 'volume' }, lastValueVisible: false, priceLineVisible: false })
+    ch.priceScale('v').applyOptions({ scaleMargins: { top: .82, bottom: 0 } })
+    const bars = new Map<number, Bar>()
+    ch.subscribeCrosshairMove(p => { const b = p.time != null ? bars.get(p.time as number) : undefined; setLeg(b ?? last.current) })
+    const load = async (fit: boolean) => {
+      try {
+        const c = await store.candles(coin.address, iv); if (!live) return; const k = coin.quote.usd
+        const rows = c.map(x => ({ time: Math.floor(x.t / 1000), o: +x.open * k, h: +x.high * k, l: +x.low * k, c: +x.close * k, v: +((x as { volumeQuote?: string }).volumeQuote ?? 0) * k }))
+        bars.clear(); for (const r of rows) bars.set(r.time, r)
+        ser.setData(rows.map(r => ({ time: r.time as never, open: r.o, high: r.h, low: r.l, close: r.c })))
+        vol.setData(rows.map(r => ({ time: r.time as never, value: r.v, color: r.c >= r.o ? 'rgba(26,15,20,.13)' : 'rgba(247,141,177,.35)' })))
+        last.current = rows.at(-1) ?? null; setLeg(l => l ?? last.current)
+        setMsg(c.length ? '' : 'No trades in this range yet'); if (fit) ch.timeScale().scrollToRealTime()
+      } catch { if (live) setMsg('The chart is not loading. Retrying.') }
+    }
+    void load(true); const t = setInterval(() => void load(false), iv === '1m' ? 10_000 : 20_000)
     return () => { live = false; clearInterval(t); ch.remove() }
   }, [coin.address, iv])
-  return <div className="chart"><div className="chart-top"><span className="live"><i />Live</span><div className="seg" role="group" aria-label="Candle size">{['5m', '15m', '1h', '4h', '1d'].map(x => <button key={x} aria-pressed={x === iv} onClick={() => setIv(x)}>{x}</button>)}</div></div><div className="plot" ref={box} />{msg && <p className="note over">{msg}</p>}</div>
+  const up = leg ? leg.c >= leg.o : true
+  return <div className="chart">
+    <div className="chart-top">
+      <div className="seg ivs" role="group" aria-label="Candle size">{IVS.map(x => <button key={x} aria-pressed={x === iv} onClick={() => setIv(x)}>{x}</button>)}</div>
+      {leg && <p className="ohlc"><span>O <b>{price(leg.o)}</b></span><span>H <b>{price(leg.h)}</b></span><span>L <b>{price(leg.l)}</b></span><span>C <b className={up ? '' : 'down'}>{price(leg.c)}</b></span>{leg.v > 0 && <span>Vol <b>{usd(leg.v)}</b></span>}</p>}
+      <a className="credit" href="https://www.tradingview.com/" target="_blank" rel="noreferrer">Chart by TradingView</a>
+    </div>
+    <div className="plot" ref={box} />{msg && <p className="note over">{msg}</p>}
+  </div>
 }
 
 function Trade({ coin }: { coin: Coin }) {
@@ -78,6 +112,29 @@ function Holdings({ notes, title }: { notes?: typeof store.notes; title?: string
     {rows.length > 0 && <ul>{rows.map(([t, b]) => { const c = s.coins.find(c => same(c.address, t)); return <li key={t}><button className="row" onClick={() => { if (c) { store.coin = c; store.bump() } }}>{c ? <Pic c={c} /> : <span className="pic">?</span>}<span className="sym"><b>{c?.symbol ?? short(t)}</b><small className="money">{amt(b)}</small></span><span className="r"><b className="money">{c ? usd(Number(formatEther(b)) * c.priceUsd) : ''}</b></span></button></li> })}</ul>}</div>
 }
 
+function Positions({ go }: { go: (t: (typeof TABS)[number]) => void }) {
+  const s = useStore(), [tabv, setTab] = useState<'pos' | 'act'>('pos')
+  const rows = useMemo(() => { const m = new Map<string, bigint>(); for (const x of s.notes) m.set(x.token.toLowerCase(), (m.get(x.token.toLowerCase()) ?? 0n) + x.amount); return [...m].filter(([t]) => t !== HYPE.toLowerCase()) }, [s.notes, s.v])
+  const acts = [...s.tickets.map(x => ({ at: 0, text: `${x.size} HYPE to ${short(x.to)}`, tag: x.state === 'waiting' ? 'On the ferry' : 'Withdrawn' })), ...s.log.slice(0, 12).map(l => ({ at: l.at, text: l.text, tag: new Date(l.at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) }))]
+  return <div className="positions">
+    <div className="tabs" role="tablist"><button role="tab" aria-selected={tabv === 'pos'} onClick={() => setTab('pos')}>Positions{rows.length ? <i>{rows.length}</i> : null}</button><button role="tab" aria-selected={tabv === 'act'} onClick={() => setTab('act')}>Activity{acts.length ? <i>{acts.length}</i> : null}</button><span className="only">Only you can see this</span></div>
+    {tabv === 'pos' ? rows.length ? <table><thead><tr><th>Coin</th><th>Amount</th><th>Value</th><th>24h</th><th /></tr></thead><tbody>{rows.map(([t, b]) => { const c = s.coins.find(c => same(c.address, t)); return <tr key={t}>
+        <td><span className="who">{c ? <Pic c={c} /> : <span className="pic">?</span>}<b>{c?.symbol ?? short(t)}</b></span></td><td className="money">{amt(b)}</td><td className="money">{c ? usd(Number(formatEther(b)) * c.priceUsd) : '…'}</td><td>{c && <Chg v={c.change24hPct} />}</td>
+        <td><button className="mini" onClick={() => { if (c) { store.coin = c; store.bump(); go('Trade') } }}>Trade</button></td></tr> })}</tbody></table>
+      : <p className="empty">{s.seed ? 'No coins yet. What you buy shows up here, and only here.' : 'Sign in to see your positions.'}</p>
+      : acts.length ? <ul className="acts">{acts.map((x, k) => <li key={k}><span>{x.text}</span><small>{x.tag}</small></li>)}</ul> : <p className="empty">Nothing yet. Trades, withdrawals and agent moves show up here.</p>}
+  </div>
+}
+
+function FerryLine() {
+  const s = useStore(), [, tick] = useState(0); useEffect(() => { const t = setInterval(() => tick(x => x + 1), 1000); return () => clearInterval(t) }, [])
+  if (!s.info) return null
+  const min = Number(s.info.minRiders), [size, on] = Object.entries(s.info.waiting).sort((a, b) => b[1] - a[1])[0] ?? ['0', 0]
+  const left = Math.max(0, s.info.nextFerry - Date.now()), mm = Math.floor(left / 60000), ss = Math.floor(left / 1000) % 60
+  return <div className="ferryline"><span className="seats" aria-hidden="true">{Array.from({ length: Math.max(min, on) }, (_, i) => <i key={i} className={i < on ? 'in' : ''} />)}</span>
+    <p><b>{on >= min ? `Leaves in ${mm}:${String(ss).padStart(2, '0')}` : on ? `${min - on} more needed` : 'Nobody on board yet'}</b><small>{on ? `${on} on board, ${formatEther(BigInt(size))} HYPE each` : `It leaves once ${min} people of the same size are on board`}</small></p></div>
+}
+
 function Deposit() {
   const s = useStore(), [size, setSize] = useState('0.5'), [box, setBox] = useState<Awaited<ReturnType<typeof store.box>> | null>(null), [tx, setTx] = useState(''), [back, setBack] = useState(''), [seen, setSeen] = useState(false), a = useAction()
   useEffect(() => { if (!seen || !s.synced) return; let live = true; const f = () => store.box().then(b => live && setBox(b)).catch(() => {}); void f(); const t = setInterval(f, 4000); return () => { live = false; clearInterval(t) } }, [seen, s.synced, s.boxIndex])
@@ -102,7 +159,7 @@ function Withdraw() {
     <div className="seg big" role="group" aria-label="Size">{[...SIZES, ...(ferry ? [] : ['All'])].map(x => <button key={x} aria-pressed={x === size} onClick={() => setSize(x)}>{x === 'All' ? x : `${x} HYPE`}</button>)}</div>
     <label className="field"><span>To a wallet</span><span className="in"><input value={to} onChange={e => setTo(e.target.value.trim())} placeholder="0x… a new one is best" /></span></label>
     <div className="seg big" role="group" aria-label="How"><button aria-pressed={ferry} onClick={() => { setFerry(true); if (size === 'All') setSize('0.5') }}>Take the ferry</button><button aria-pressed={!ferry} onClick={() => setFerry(false)}>Leave now</button></div>
-    <div className={`trace t${t.bad}`}><b>{t.level}</b><ul>{t.why.map(x => <li key={x.text} className={x.bad ? 'bad' : ''}>{x.text}</li>)}</ul></div>
+    {ferry && <FerryLine />}<div className={`trace t${t.bad}`}><b>{t.level}</b><ul>{t.why.map(x => <li key={x.text} className={x.bad ? 'bad' : ''}>{x.text}</li>)}</ul></div>
     <button className="go" disabled={!!s.step || !ok || w === 0n || w + fee > s.balance(HYPE)} onClick={() => a.go(() => all ? store.withdrawAll(to as Hex) : store.withdraw(w, to as Hex, ferry), ferry ? 'You are on board. It leaves with the next full ferry.' : 'Sent.')}>{s.step || (w === 0n || w + fee > s.balance(HYPE) ? 'Not enough HYPE' : all ? `Withdraw about ${amt(w)} HYPE now` : ferry ? `Board with ${size} HYPE` : `Withdraw ${size} HYPE now`)}</button>{a.say}
     {s.tickets.length > 0 && <ul className="tickets">{s.tickets.map(x => <li key={x.id}><span>{x.size} HYPE to {short(x.to)}</span><b>{x.state === 'waiting' ? 'On board' : 'Left'}</b></li>)}</ul>}
   </div>
@@ -155,17 +212,6 @@ function Start() {
   </div>
 }
 
-function River() {
-  const s = useStore(), [, tick] = useState(0); useEffect(() => { const t = setInterval(() => tick(x => x + 1), 1000); return () => clearInterval(t) }, [])
-  if (!s.info) return <footer className="river"><p>{s.chain ? 'The ferry is out of reach. Reconnecting.' : 'The first ferry leaves when private trading opens.'}</p></footer>
-  const min = Number(s.info.minRiders), [size, on] = Object.entries(s.info.waiting).sort((a, b) => b[1] - a[1])[0] ?? ['0', 0]
-  const left = Math.max(0, s.info.nextFerry - Date.now()), mm = Math.floor(left / 60000), ss = Math.floor(left / 1000) % 60
-  const seats = Math.max(min, on), full = on >= min, x = 100 - Math.min(100, (left / 3_600_000) * 100)
-  return <footer className="river"><div className="boat" style={{ left: `calc(${x}% - ${x * 1.4}px)` }} aria-hidden="true"><svg viewBox="0 0 140 46"><path className="hull" d="M4 24h132c-5 13-15 20-28 20H32C19 44 9 37 4 24z" />{Array.from({ length: Math.min(seats, 12) }, (_, i) => <circle key={i} className={i < on ? 'in' : ''} cx={22 + (i * 96) / Math.max(1, Math.min(seats, 12) - 1)} cy="16" r="4.5" />)}</svg></div>
-    <p><b>{full ? `Ferry ${Number(s.info.ferries) + 1} leaves in ${mm}:${String(ss).padStart(2, '0')}` : on ? `${min - on} more needed for ferry ${Number(s.info.ferries) + 1}` : `Ferry ${Number(s.info.ferries) + 1} is empty`}</b> {on ? `${on} on board, ${formatEther(BigInt(size))} HYPE each` : `Leaves every hour once ${min} or more are on board, all the same size`}</p>
-    <p className="cap">{amt(s.info.exposure)} of {amt(s.info.cap)} HYPE in the vault</p></footer>
-}
-
 const TABS = ['Trade', 'Deposit', 'Withdraw', 'Agent', 'Account'] as const
 let tab: (t: (typeof TABS)[number]) => void = () => {}
 // Loaded only when someone opens the app, so the landing page stays light.
@@ -181,16 +227,16 @@ function Terminal() {
     <header><a className="brand" href="#home" aria-label="Sorien home"><Seal s={32} /><Wordmark h={17} /></a>
       <nav aria-label="Sections">{s.seed && TABS.map(x => <button key={x} aria-current={x === t ? 'page' : undefined} onClick={() => setT(x)}>{x}</button>)}</nav>
       {s.seed && <div className="me"><button className="eye" aria-pressed={veil} aria-label={veil ? 'Show numbers' : 'Hide numbers'} title={veil ? 'Show numbers' : 'Hide numbers'} onClick={() => setVeil(!veil)}><svg viewBox="0 0 24 24" aria-hidden="true">{veil ? <><path d="M3 3l18 18" /><path d="M10.6 6.1A9.8 9.8 0 0 1 12 6c5 0 9 6 9 6a15 15 0 0 1-2.6 3.2M6.6 6.6C4.2 8.2 3 12 3 12s4 6 9 6a8.6 8.6 0 0 0 4-1" /></> : <><path d="M3 12s4-6 9-6 9 6 9 6-4 6-9 6-9-6-9-6Z" /><circle cx="12" cy="12" r="2.6" /></>}</svg></button>
-        <span className="pill"><small>Private balance</small><b className="money">{amt(s.balance(HYPE))} HYPE</b></span></div>}
+        <span className="pill" title="Private balance"><i /><b className="money">{amt(s.balance(HYPE))}</b> HYPE</span></div>}
     </header>
     {s.syncError && <p className="note bad banner">{s.syncError}</p>}
     <main className={list ? 'listing' : ''}>
       <Coins pick={() => { setList(false); setT('Trade') }} />
       <section className="mid">{c ? <>
         <div className="head"><button className="coin" onClick={() => setList(!list)}><Pic c={c} /><span><b>{c.symbol}</b><small>{c.name}</small></span><em>Change</em></button>
-          <p className="px"><b>{price(c.priceUsd)}</b><Chg v={c.change24hPct} /></p></div>
-        <dl className="stats"><div><dt>Market cap</dt><dd>{usd(c.marketCapUsd)}</dd></div><div><dt>24h volume</dt><dd>{usd(c.volume24hUsd)}</dd></div><div><dt>Holders</dt><dd>{c.holders.toLocaleString()}</dd></div><div><dt>Contract</dt><dd><Copy text={c.address}>{short(c.address)}</Copy></dd></div></dl>
-        <Chart coin={c} /></> : <p className="note">{s.coinsError || 'Loading coins'}</p>}</section>
-      <section className="side">{!s.seed ? <Start /> : t === 'Trade' ? <>{c && <Trade coin={c} />}<div className="card ink wallet"><Holdings />{s.synced && !s.notes.length && <button className="go" onClick={() => setT('Deposit')}>Deposit HYPE to start</button>}</div></> : t === 'Deposit' ? <Deposit /> : t === 'Withdraw' ? <Withdraw /> : t === 'Agent' ? <Agent /> : <Account />}</section>
-    </main><River /></div>
+          <p className="px"><b>{price(c.priceUsd)}</b><Chg v={c.change24hPct} /></p>
+          <dl className="stats"><div><dt>Market cap</dt><dd>{usd(c.marketCapUsd)}</dd></div><div><dt>24h volume</dt><dd>{usd(c.volume24hUsd)}</dd></div><div><dt>Holders</dt><dd>{c.holders.toLocaleString()}</dd></div><div><dt>Contract</dt><dd><Copy text={c.address}>{short(c.address)}</Copy></dd></div></dl></div>
+        <Chart coin={c} /><Positions go={setT} /></> : <p className="note">{s.coinsError || 'Loading coins'}</p>}</section>
+      <section className="side">{!s.seed ? <Start /> : t === 'Trade' ? <>{c && <Trade coin={c} />}<div className="card ink wallet"><p className="bal"><small>Private balance</small><b className="money">{amt(s.balance(HYPE))} <i>HYPE</i></b></p><div className="two"><button onClick={() => setT('Deposit')}>Deposit</button><button onClick={() => setT('Withdraw')}>Withdraw</button></div></div></> : t === 'Deposit' ? <Deposit /> : t === 'Withdraw' ? <Withdraw /> : t === 'Agent' ? <Agent /> : <Account />}</section>
+    </main></div>
 }
