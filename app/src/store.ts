@@ -107,12 +107,15 @@ class Store {
     w.onerror = () => { this.worker = null; no(new Error('Your device could not make the proof. Close other tabs and try again.')) }
     w.postMessage(input)
   })
-  private async submit(signer: Signer, token: Hex, action: Action, path: '/relay' | '/board', say: (s: string) => void) {
+  private async submit(signer: Signer, token: Hex, action: Action, path: '/relay' | '/board', say: (s: string) => void, all = false) {
     say('Syncing'); await this.refresh()
     if (!this.info) throw new Error('The relayer is not answering. Your balance is safe, try again in a minute.')
     const fee = path === '/board' ? this.info.fees.ride : this.info.fees.trade
     const notes = signer.view.account === this.accounts()!.agent.view.account ? this.pocket : this.notes
-    const inputs = pickNotes(notes, token, action.amount + (same(token, HYPE) ? fee : 0n))
+    // With `all`, the two biggest pieces leave whole. The amount is worked out here, so it always matches the latest fee.
+    const top = notes.filter(n => same(n.token, token)).sort((a, b) => (a.amount > b.amount ? -1 : 1)).slice(0, 2), sum = top.reduce((t, n) => t + n.amount, 0n)
+    if (all) { if (sum <= fee) throw new Error('What is left is less than the network fee'); action = { ...action, amount: sum - fee } }
+    const inputs = all ? top : pickNotes(notes, token, action.amount + (same(token, HYPE) ? fee : 0n))
     if (!inputs) throw new Error('Not enough in your private balance, counting the network fee')
     say('Making the proof on your device')
     const { proof, ext } = await prove({ chainId: this.cfg.chainId, vault: this.cfg.contracts!.vault, signer, tree: this.chain!.tree, token, inputs, action, relayer: this.info.relayer, relayFee: fee }, this.prover)
@@ -123,10 +126,9 @@ class Store {
   private async gather(signer: Signer, need: bigint, say: (s: string) => void) {
     for (let i = 0; i < 12; i++) {
       const notes = (signer.view.account === this.accounts()!.agent.view.account ? this.pocket : this.notes).filter(n => same(n.token, HYPE)).sort((a, b) => (a.amount > b.amount ? -1 : 1))
-      const fee = this.info?.fees.trade ?? 0n
       if (pickNotes(notes, HYPE, need) || notes.length < 3 || notes.reduce((t, n) => t + n.amount, 0n) < need) return
       say('Joining small pieces of your balance')
-      await this.submit(signer, HYPE, { kind: 'send', amount: notes[0].amount + notes[1].amount - fee, to: signer.view }, '/relay', () => {}); await this.settle()
+      await this.submit(signer, HYPE, { kind: 'send', amount: 0n, to: signer.view }, '/relay', () => {}, true); await this.settle()
     }
   }
   private async settle() { const n = this.chain!.tree.size; for (let i = 0; i < 20; i++) { await this.refresh(); if (this.chain!.tree.size > n) return; await sleep(600) } }
@@ -167,6 +169,16 @@ class Store {
     const me = this.accounts()!.main.owner; await this.gather(me, size + (this.info?.fees.ride ?? 0n), say)
     const { r, nullifiers } = await this.submit(me, HYPE, { kind: 'withdraw', amount: size, recipient }, ferry ? '/board' : '/relay', say)
     if (ferry) { this.tickets.unshift({ id: r.ticket, size: formatEther(size), to: recipient, nullifiers, state: 'waiting' }); disk.set('tickets', this.tickets); await this.refresh() } else await this.settle()
+  })
+  /** Takes out everything. Pieces worth less than the fee to join them stay behind. */
+  withdrawAll = (recipient: Hex) => this.run(async say => {
+    const me = this.accounts()!.main.owner
+    for (let i = 0; i < 30; i++) {
+      const fee = this.info?.fees.trade ?? 0n, n = this.notes.filter(n => same(n.token, HYPE)).map(n => n.amount).sort((a, b) => (a > b ? -1 : 1))
+      if (!(n[2] > fee)) break
+      say('Joining small pieces of your balance'); await this.submit(me, HYPE, { kind: 'send', amount: 0n, to: me.view }, '/relay', () => {}, true); await this.settle()
+    }
+    await this.submit(me, HYPE, { kind: 'withdraw', amount: 0n, recipient }, '/relay', say, true); await this.settle()
   })
   get sorienAddress() { const a = this.accounts(); return a ? toAddress(a.main.view) : '' }
 

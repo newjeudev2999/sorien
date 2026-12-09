@@ -94,13 +94,13 @@ function Deposit() {
 
 function Withdraw() {
   const s = useStore(), [size, setSize] = useState('0.5'), [to, setTo] = useState(''), [ferry, setFerry] = useState(true), a = useAction()
-  const w = toWei(size), ok = isAddress(to), t = trace({ ferry, size: w, to, reused: s.tickets.some(x => same(x.to, to || '0x')) }), fee = ferry ? s.info?.fees.ride ?? 0n : s.info?.fees.trade ?? 0n
+  const all = !ferry && size === 'All', rest = s.balance(HYPE) - (s.info?.fees.trade ?? 0n), w = all ? (rest > 0n ? rest : 0n) : toWei(size), ok = isAddress(to), t = trace({ ferry, size: w, to, reused: s.tickets.some(x => same(x.to, to || '0x')) }), fee = ferry ? s.info?.fees.ride ?? 0n : s.info?.fees.trade ?? 0n
   return <div className="stack"><h2>Withdraw</h2>
-    <div className="seg big" role="group" aria-label="Size">{SIZES.map(x => <button key={x} aria-pressed={x === size} onClick={() => setSize(x)}>{x} HYPE</button>)}</div>
+    <div className="seg big" role="group" aria-label="Size">{[...SIZES, ...(ferry ? [] : ['All'])].map(x => <button key={x} aria-pressed={x === size} onClick={() => setSize(x)}>{x === 'All' ? x : `${x} HYPE`}</button>)}</div>
     <label className="field"><span>To a wallet</span><span className="in"><input value={to} onChange={e => setTo(e.target.value.trim())} placeholder="0x… a new one is best" /></span></label>
-    <div className="seg big" role="group" aria-label="How"><button aria-pressed={ferry} onClick={() => setFerry(true)}>Take the ferry</button><button aria-pressed={!ferry} onClick={() => setFerry(false)}>Leave now</button></div>
+    <div className="seg big" role="group" aria-label="How"><button aria-pressed={ferry} onClick={() => { setFerry(true); if (size === 'All') setSize('0.5') }}>Take the ferry</button><button aria-pressed={!ferry} onClick={() => setFerry(false)}>Leave now</button></div>
     <div className={`trace t${t.bad}`}><b>{t.level}</b><ul>{t.why.map(x => <li key={x.text} className={x.bad ? 'bad' : ''}>{x.text}</li>)}</ul></div>
-    <button className="go" disabled={!!s.step || !ok || w + fee > s.balance(HYPE)} onClick={() => a.go(() => store.withdraw(w, to as Hex, ferry), ferry ? 'You are on board. It leaves with the next full ferry.' : 'Sent.')}>{s.step || (w + fee > s.balance(HYPE) ? 'Not enough HYPE' : ferry ? `Board with ${size} HYPE` : `Withdraw ${size} HYPE now`)}</button>{a.say}
+    <button className="go" disabled={!!s.step || !ok || w === 0n || w + fee > s.balance(HYPE)} onClick={() => a.go(() => all ? store.withdrawAll(to as Hex) : store.withdraw(w, to as Hex, ferry), ferry ? 'You are on board. It leaves with the next full ferry.' : 'Sent.')}>{s.step || (w === 0n || w + fee > s.balance(HYPE) ? 'Not enough HYPE' : all ? `Withdraw about ${amt(w)} HYPE now` : ferry ? `Board with ${size} HYPE` : `Withdraw ${size} HYPE now`)}</button>{a.say}
     {s.tickets.length > 0 && <ul className="tickets">{s.tickets.map(x => <li key={x.id}><span>{x.size} HYPE to {short(x.to)}</span><b>{x.state === 'waiting' ? 'On board' : 'Left'}</b></li>)}</ul>}
   </div>
 }

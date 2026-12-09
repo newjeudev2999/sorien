@@ -1,5 +1,7 @@
 # Sorien
 
+https://sorien.xyz
+
 Trade Elysium without a wallet to watch. HYPE goes into a shared vault, and you or your agent trade Montra coins from inside it.
 
 **Unaudited. Read this first.** The proofs use hashes only. There is no elliptic curve in them and no trusted setup, so the BN254 warning of 6 December 2026 doesn't apply to them. But the proof system was written for Sorien and no cryptographer has reviewed it. A mistake in it could let someone empty the vault. The vault is capped, and `HARD_CAP` can never be raised. Nobody should put in more than they can lose.
