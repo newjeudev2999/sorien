@@ -76,6 +76,7 @@ class Store {
   async refresh() {
     if (!this.chain) return
     try { this.info = await this.call('/info'); if (this.info!.nextFerry < Date.now()) void this.call('/sail').catch(() => {}) } catch { this.info = null }
+    this.bump()
     try {
       await this.chain.sync(); this.syncError = ''
       const a = this.accounts()
