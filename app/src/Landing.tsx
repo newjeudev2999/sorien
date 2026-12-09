@@ -1,12 +1,16 @@
 import { useEffect, useRef, useState } from 'react'
-import { formatEther } from 'viem'
 import { SEAL, Seal, WORD, Wordmark } from './brand'
 import { INK, PINK, startGlass, type Painter } from './glass'
 import { startRings } from './rings'
-import { store, useStore } from './store'
 
 const still = typeof matchMedia !== 'undefined' && matchMedia('(prefers-reduced-motion: reduce)').matches
-const hype = (x?: bigint) => (x == null ? '…' : (+formatEther(x)).toLocaleString(undefined, { maximumFractionDigits: 2 }))
+const hype = (x?: bigint) => (x == null ? '…' : (Number(x) / 1e18).toLocaleString(undefined, { maximumFractionDigits: 2 }))
+/** The vault limit, read straight from the relayer. The trading code isn't loaded on this page. */
+function useCap() {
+  const [cap, set] = useState<bigint>()
+  useEffect(() => { fetch('/api/info').then(r => r.json()).then(j => set(BigInt(String(j.cap).replace(/n$/, '')))).catch(() => {}) }, [])
+  return cap
+}
 
 function Hero({ enter }: { enter: () => void }) {
   const cv = useRef<HTMLCanvasElement>(null), [gl, setGl] = useState(true)
@@ -17,7 +21,7 @@ function Hero({ enter }: { enter: () => void }) {
       <div className="stage-copy">
         <h1>Trade behind<br />the glass.</h1>
         <div className="lede"><p>A private trading vault on Elysium. You buy and sell Montra coins from inside it, and the chain only ever sees the vault.</p>
-          <div className="cta"><button className="go" onClick={enter}>Open Sorien</button><a className="ghost" href="#how">How it works</a></div></div>
+          <div className="cta"><button className="go" onClick={enter}>Open Sorien</button></div></div>
       </div>
     </div>
   </section>
@@ -45,11 +49,12 @@ function End({ enter }: { enter: () => void }) {
   </footer>
 }
 
-/** A panel of ribbed glass that slides over its content when it scrolls into view. */
+/** A panel of ribbed glass that slides over its content when it scrolls into view. Hold or hover to peek behind it. */
 function Frosted({ children, label }: { children: React.ReactNode; label: string }) {
-  const el = useRef<HTMLDivElement>(null), [on, set] = useState(still)
+  const el = useRef<HTMLDivElement>(null), [on, set] = useState(still), [peek, setPeek] = useState(false)
   useEffect(() => { const o = new IntersectionObserver(([e]) => e.isIntersecting && set(true), { threshold: .6 }); o.observe(el.current!); return () => o.disconnect() }, [])
-  return <div ref={el} className={`frosted${on ? ' on' : ''}`}>{children}<div className="pane" aria-hidden="true" /><span className="tag">{label}</span></div>
+  return <div ref={el} className={`frosted${on ? ' on' : ''}${peek ? ' peek' : ''}`} onPointerEnter={() => setPeek(true)} onPointerLeave={() => setPeek(false)} onPointerDown={() => setPeek(true)} onPointerUp={e => e.pointerType !== 'mouse' && setPeek(false)} onPointerCancel={() => setPeek(false)}>
+    {children}<div className="pane" aria-hidden="true" /><span className="tag">{peek ? 'Only you see this' : label}</span></div>
 }
 
 function How() {
@@ -76,24 +81,29 @@ function Agent() {
   </section>
 }
 
-function Honest() {
-  const s = useStore()
-  return <section id="risks" className="honest">
-    <h2>Plain about the risks.</h2>
-    <div className="facts">
-      <p><b>Hash-based proofs.</b> No elliptic curve, no trusted setup, nothing from the BN254 warning.</p>
-      <p><b>Written by us, unaudited.</b> No cryptographer has reviewed it yet. A bug could empty the vault.</p>
-      <p><b>Capped on purpose.</b> The vault holds at most {hype(s.info?.cap)} HYPE today, and the hard limit can never be raised.</p>
-      <p><b>Your exit stays open.</b> We can pause deposits and trades. We can't touch balances or block a withdrawal.</p>
-    </div>
+const FAQ: [string, (cap?: bigint) => React.ReactNode][] = [
+  ['What does the chain actually see?', () => <>HYPE going into the vault in fixed sizes, the vault buying and selling coins, and withdrawals leaving together on the ferry. It doesn't see which deposit, trade or withdrawal is yours.</>],
+  ['What does it cost?', () => <>A 0.5% fee on each trade. The network fee is taken from the trade itself, so you never need gas in a wallet. There's no sign-up and no subscription.</>],
+  ['What if I lose my recovery key?', () => <>Then your balance is gone. Nobody can reset it, not even us, because nobody else ever has it. Save it somewhere safe as soon as you make an account.</>],
+  ['Can you freeze or take my money?', () => <>No. We can pause new deposits and trades if something looks wrong, but we can't touch a balance or block a withdrawal.</>],
+  ['What if Sorien disappears?', () => <>The vault keeps running on Elysium without us. The code is open, so anyone can run the site and its relayer, and your recovery key still opens your balance.</>],
+  ['Why only 0.1, 0.5 or 1 HYPE at a time?', () => <>If everyone deposits the same sizes, a deposit can't be matched to a withdrawal by its amount. Odd amounts would give you away.</>],
+  ['Is it safe?', cap => <>The proofs use hashes only, with no elliptic curve and no trusted setup. But we wrote the proof system ourselves and nobody outside has audited it yet, so a bug could empty the vault. That's why the vault is capped{cap ? <> at {hype(cap)} HYPE today</> : ''}, and its hard limit can never be raised. Only put in what you can afford to lose.</>],
+  ['Is the agent an AI?', () => <>Not yet. Today it's an auto-trader that follows the rules you set, like buying a dip, and it runs while the tab is open. It can never withdraw or send your money.</>],
+]
+function Faq() {
+  const cap = useCap()
+  return <section id="faq" className="faq">
+    <h2>Questions,<br />answered plainly.</h2>
+    <div>{FAQ.map(([q, a]) => <details key={q}><summary>{q}</summary><p>{a(cap)}</p></details>)}</div>
   </section>
 }
 
 export function Landing({ enter }: { enter: () => void }) {
   return <div className="landing">
     <header className="top"><a href="#" className="brand" aria-label="Sorien home"><Seal s={34} /><Wordmark h={20} /></a>
-      <nav><a href="#how">How it works</a><a href="#risks">Risks</a><button className="go small" onClick={enter}>Open Sorien</button></nav></header>
-    <Hero enter={enter} /><How /><Agent /><Honest />
+      <nav><a href="#how">How it works</a><a href="#faq">Questions</a><button className="go small" onClick={enter}>Open Sorien</button></nav></header>
+    <Hero enter={enter} /><How /><Agent /><Faq />
     <End enter={enter} />
   </div>
 }

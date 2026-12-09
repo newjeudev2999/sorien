@@ -1,4 +1,3 @@
-import { Landing } from './Landing'
 import { Seal, Wordmark } from './brand'
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { createChart, ColorType } from 'lightweight-charts'
@@ -159,13 +158,9 @@ function River() {
 
 const TABS = ['Trade', 'Deposit', 'Withdraw', 'Agent', 'Account'] as const
 let tab: (t: (typeof TABS)[number]) => void = () => {}
-export function App() {
-  const s = useStore(), [inApp, setIn] = useState(() => location.hash === '#app' || (!!s.seed && location.hash !== '#home'))
-  useEffect(() => { const f = () => setIn(location.hash === '#app' || (!!store.seed && location.hash !== '#home')); addEventListener('hashchange', f); return () => removeEventListener('hashchange', f) }, [])
-  useEffect(() => { scrollTo(0, 0) }, [inApp])
-  if (!inApp) return <Landing enter={() => { location.hash = 'app' }} />
-  return <Terminal />
-}
+// Loaded only when someone opens the app, so the landing page stays light.
+void store.start()
+export default Terminal
 function Terminal() {
   const s = useStore(), [t, setT] = useState<(typeof TABS)[number]>('Trade'), [list, setList] = useState(false); tab = setT
   const c = s.coin
