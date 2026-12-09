@@ -62,7 +62,7 @@ button,input{font:inherit;color:inherit}button{cursor:pointer;border:0;backgroun
 .booting{height:100dvh;background:var(--glass)}
 .app{height:100dvh;display:grid;grid-template-rows:auto auto 1fr auto;background:var(--glass)}.banner{padding:.4rem 1.2rem}
 .app>header{display:flex;align-items:center;gap:1.8rem;padding:.75rem 1.2rem;grid-row:1}
-nav{display:flex;gap:.15rem;background:var(--paper);padding:3px;border-radius:999px}nav button{background:none;padding:.45rem .95rem;color:var(--soft)}nav button[aria-current]{background:var(--ink);color:var(--glass)}nav:empty{display:none}
+nav{display:flex;gap:.15rem;background:var(--paper);padding:3px;border-radius:999px}nav button{background:none;padding:.45rem .95rem;color:var(--soft)}nav button[aria-current],nav button[aria-current]:hover:not(:disabled){background:var(--ink);color:var(--glass)}nav:empty{display:none}
 main{grid-row:3;display:grid;grid-template-columns:290px minmax(0,1fr) 380px;min-height:0}main>section{min-height:0;overflow:auto;padding:.4rem 1.2rem 1.2rem}
 .coins{display:flex;flex-direction:column;gap:.6rem;overflow:hidden!important;padding-right:.4rem!important}.coins ul{overflow:auto;flex:1;margin:0 -.4rem}
 input{width:100%;min-width:0;background:var(--paper);border:0;border-radius:12px;padding:.7rem .9rem}input::placeholder{color:var(--faint)}
