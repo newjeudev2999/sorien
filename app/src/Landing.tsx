@@ -9,9 +9,8 @@ const still = typeof matchMedia !== 'undefined' && matchMedia('(prefers-reduced-
 const hype = (x?: bigint) => (x == null ? '…' : (+formatEther(x)).toLocaleString(undefined, { maximumFractionDigits: 2 }))
 
 function Hero({ enter }: { enter: () => void }) {
-  const cv = useRef<HTMLCanvasElement>(null), s = useStore(), [gl, setGl] = useState(true)
+  const cv = useRef<HTMLCanvasElement>(null), [gl, setGl] = useState(true)
   useEffect(() => { const stop = startRings(cv.current!, still); if (!stop) setGl(false); return stop ?? undefined }, [])
-  const left = s.info ? Math.max(0, s.info.nextFerry - Date.now()) : 0
   return <section className="hero">
     <div className="stage">
       {gl ? <canvas ref={cv} className="rings" aria-hidden="true" /> : <div className="rings still" aria-hidden="true" />}
@@ -20,18 +19,12 @@ function Hero({ enter }: { enter: () => void }) {
         <div className="lede"><p>A private trading vault on Elysium. You buy and sell Montra coins from inside it, and the chain only ever sees the vault.</p>
           <div className="cta"><button className="go" onClick={enter}>Open Sorien</button><a className="ghost" href="#how">How it works</a></div></div>
       </div>
-      <ul className="strip" aria-label="Live from the vault">
-        <li><b>{hype(s.info?.exposure)} of {hype(s.info?.cap)} HYPE</b><span>in the vault right now</span></li>
-        <li><b>{s.info ? `${Math.floor(left / 60000)} min` : '…'}</b><span>until the next ferry</span></li>
-        <li><b>Hash-based</b><span>proofs, no trusted setup</span></li>
-        <li><b>Elysium</b><span>with coins from Montra</span></li>
-      </ul>
     </div>
   </section>
 }
 
 function End({ enter }: { enter: () => void }) {
-  const cv = useRef<HTMLCanvasElement>(null), s = useStore(), [gl, setGl] = useState(true)
+  const cv = useRef<HTMLCanvasElement>(null), [gl, setGl] = useState(true)
   useEffect(() => {
     const word = new Path2D(WORD), seal = new Path2D(SEAL)
     const paint: Painter = (g, W, H) => {
@@ -43,13 +36,11 @@ function End({ enter }: { enter: () => void }) {
     const stop = startGlass(cv.current!, paint, { still, rib: innerWidth < 700 ? 22 : 34, radius: .5, key: () => 'w', idle: t => [.5 + Math.sin(t * .25) * .38, .72 + Math.sin(t * .4) * .06] })
     if (!stop) setGl(false); return stop ?? undefined
   }, [])
-  const left = s.info ? Math.max(0, s.info.nextFerry - Date.now()) : 0
   return <footer className="end">
     {gl ? <canvas ref={cv} className="glass" aria-hidden="true" /> : <Wordmark className="huge" h={300} />}
     <div className="end-copy">
       <h2>Nobody's watching.<br />That's the point.</h2>
       <button className="go" onClick={enter}>Open Sorien</button>
-      <dl><div><dt>In the vault</dt><dd>{hype(s.info?.exposure)} of {hype(s.info?.cap)} HYPE</dd></div><div><dt>Next ferry</dt><dd>{s.info ? `${Math.floor(left / 60000)} min` : '…'}</dd></div><div><dt>Built on</dt><dd>Elysium, with coins from Montra</dd></div></dl>
     </div>
   </footer>
 }
