@@ -1,3 +1,5 @@
+import { Landing } from './Landing'
+import { Seal, Wordmark } from './brand'
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { createChart, ColorType } from 'lightweight-charts'
 import { formatEther, isAddress, parseEther, type Hex } from 'viem'
@@ -40,9 +42,9 @@ function Chart({ coin }: { coin: Coin }) {
   const box = useRef<HTMLDivElement>(null), [iv, setIv] = useState('15m'), [msg, setMsg] = useState('')
   useEffect(() => {
     const el = box.current!; let live = true
-    const ch = createChart(el, { autoSize: true, layout: { background: { type: ColorType.Solid, color: 'transparent' }, textColor: '#4d6a68', fontFamily: 'Schibsted Grotesk Variable' }, grid: { vertLines: { visible: false }, horzLines: { color: '#c5d1cd' } }, rightPriceScale: { borderVisible: false }, timeScale: { borderVisible: false, timeVisible: true } })
+    const ch = createChart(el, { autoSize: true, layout: { background: { type: ColorType.Solid, color: 'transparent' }, textColor: '#7a6870', fontFamily: 'Funnel Sans Variable' }, grid: { vertLines: { visible: false }, horzLines: { color: '#e6dbe0' } }, crosshair: { vertLine: { color: '#c9b4bd' }, horzLine: { color: '#c9b4bd' } }, rightPriceScale: { borderVisible: false }, timeScale: { borderVisible: false, timeVisible: true } })
     const fmt = (n: number) => usd(n * 1e9)
-    const ser = ch.addCandlestickSeries({ upColor: '#1f7a6c', downColor: '#b4533c', wickUpColor: '#1f7a6c', wickDownColor: '#b4533c', borderVisible: false, priceFormat: { type: 'custom', formatter: fmt, minMove: 1e-12 } })
+    const ser = ch.addCandlestickSeries({ upColor: '#1f8a5b', downColor: '#d2405f', wickUpColor: '#1f8a5b', wickDownColor: '#d2405f', borderVisible: false, priceFormat: { type: 'custom', formatter: fmt, minMove: 1e-12 } })
     const load = async (fit: boolean) => { try { const c = await store.candles(coin.address, iv); if (!live) return; const k = coin.quote.usd; ser.setData(c.map(x => ({ time: Math.floor(x.t / 1000) as never, open: +x.open * k, high: +x.high * k, low: +x.low * k, close: +x.close * k }))); setMsg(c.length ? '' : 'No trades in this range yet'); if (fit) ch.timeScale().fitContent() } catch { if (live) setMsg('The chart is not loading. Retrying.') } }
     void load(true); const t = setInterval(() => void load(false), 15_000)
     return () => { live = false; clearInterval(t); ch.remove() }
@@ -158,10 +160,17 @@ function River() {
 const TABS = ['Trade', 'Deposit', 'Withdraw', 'Agent', 'Account'] as const
 let tab: (t: (typeof TABS)[number]) => void = () => {}
 export function App() {
+  const s = useStore(), [inApp, setIn] = useState(() => location.hash === '#app' || (!!s.seed && location.hash !== '#home'))
+  useEffect(() => { const f = () => setIn(location.hash === '#app' || (!!store.seed && location.hash !== '#home')); addEventListener('hashchange', f); return () => removeEventListener('hashchange', f) }, [])
+  useEffect(() => { scrollTo(0, 0) }, [inApp])
+  if (!inApp) return <Landing enter={() => { location.hash = 'app' }} />
+  return <Terminal />
+}
+function Terminal() {
   const s = useStore(), [t, setT] = useState<(typeof TABS)[number]>('Trade'), [list, setList] = useState(false); tab = setT
   const c = s.coin
   return <div className="app">
-    <header><img src="/sorien.svg" alt="Sorien" width="34" height="34" /><nav>{s.seed && TABS.map(x => <button key={x} aria-current={x === t ? 'page' : undefined} onClick={() => setT(x)}>{x}</button>)}</nav></header>
+    <header><a className="brand" href="#home" aria-label="Sorien home"><Seal s={32} /><Wordmark h={17} /></a><nav>{s.seed && TABS.map(x => <button key={x} aria-current={x === t ? 'page' : undefined} onClick={() => setT(x)}>{x}</button>)}</nav></header>
     {s.syncError && <p className="note bad banner">{s.syncError}</p>}
     <main className={list ? 'listing' : ''}>
       <Coins pick={() => { setList(false); setT('Trade') }} />

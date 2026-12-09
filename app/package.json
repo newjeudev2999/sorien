@@ -9,7 +9,8 @@
     "relayer": "tsx ../relayer/main.ts"
   },
   "dependencies": {
-    "@fontsource-variable/schibsted-grotesk": "^5.3.1",
+    "@fontsource-variable/funnel-display": "^5.3.1",
+    "@fontsource-variable/funnel-sans": "^5.3.1",
     "lightweight-charts": "^4.2.0",
     "poseidon-lite": "^0.3.0",
     "react": "^18.3.1",
