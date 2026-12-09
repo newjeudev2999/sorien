@@ -57,7 +57,7 @@ function Chart({ coin }: { coin: Coin }) {
       handleScale: { axisPressedMouseMove: { time: true, price: false } },
     })
     // One ink line over a pink wash, like the brand's glass.
-    const ser = ch.addAreaSeries({ lineColor: '#1a0f14', lineWidth: 2, topColor: 'rgba(247,141,177,.42)', bottomColor: 'rgba(247,141,177,0)', crosshairMarkerRadius: 4.5, crosshairMarkerBorderColor: '#fff', crosshairMarkerBackgroundColor: '#1a0f14', lineType: LineType.Curved, priceLineColor: '#f27aa3', priceLineStyle: LineStyle.Dotted, priceFormat: { type: 'custom', formatter: (n: number) => n.toFixed(dp), minMove: 1e-14 } })
+    const ser = ch.addAreaSeries({ lineColor: '#1a0f14', lineWidth: 2, topColor: 'rgba(247,141,177,.42)', bottomColor: 'rgba(247,141,177,0)', crosshairMarkerRadius: 4.5, crosshairMarkerBorderColor: '#fff', crosshairMarkerBackgroundColor: '#1a0f14', lineType: LineType.Simple, priceLineColor: '#f27aa3', priceLineStyle: LineStyle.Dotted, priceFormat: { type: 'custom', formatter: (n: number) => n.toFixed(dp), minMove: 1e-14 } })
     const vol = ch.addHistogramSeries({ priceScaleId: 'v', priceFormat: { type: 'volume' }, lastValueVisible: false, priceLineVisible: false })
     ch.priceScale('v').applyOptions({ scaleMargins: { top: .82, bottom: 0 } })
     const bars = new Map<number, Bar>()
@@ -79,7 +79,7 @@ function Chart({ coin }: { coin: Coin }) {
   return <div className="chart">
     <div className="chart-top">
       <div className="seg ivs" role="group" aria-label="Candle size">{IVS.map(x => <button key={x} aria-pressed={x === iv} onClick={() => setIv(x)}>{x}</button>)}</div>
-      {leg && <p className="ohlc"><span>Price <b>{price(leg.c)}</b></span>{first.current ? <span>Range <b className={leg.c >= first.current ? 'upc' : 'down'}>{leg.c >= first.current ? '+' : ''}{(((leg.c - first.current) / first.current) * 100).toFixed(2)}%</b></span> : null}<span>High <b>{price(leg.h)}</b></span><span>Low <b>{price(leg.l)}</b></span>{leg.v > 0 && <span>Vol <b>{usd(leg.v)}</b></span>}</p>}
+      {leg && <p className="ohlc"><span>Price <b>{price(leg.c)}</b></span>{first.current ? <span>This view <b className={leg.c >= first.current ? 'upc' : 'down'}>{leg.c >= first.current ? '+' : ''}{(((leg.c - first.current) / first.current) * 100).toFixed(2)}%</b></span> : null}<span>High <b>{price(leg.h)}</b></span><span>Low <b>{price(leg.l)}</b></span>{leg.v > 0 && <span>Vol <b>{usd(leg.v)}</b></span>}</p>}
       <a className="credit" href="https://www.tradingview.com/" target="_blank" rel="noreferrer">Chart by TradingView</a>
     </div>
     <div className="plot" ref={box} />{msg && <p className="note over">{msg}</p>}
