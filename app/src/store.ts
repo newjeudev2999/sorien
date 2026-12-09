@@ -5,7 +5,9 @@ import { Chain, balances, gateAbi, type Contracts } from './zk/chain'
 import { HYPE, complete, depositBlinding, depositPartial, deriveAccount, encryptNote, nullifierOf, parseAddress, partialOf, toAddress, type Note, type Signer, type View } from './zk/core'
 import { pickNotes, prove, type Action, type Prover } from './zk/prove'
 
-export type Coin = { address: Hex; name: string; symbol: string; imageUrl: string | null; priceUsd: number; price: string; marketCapUsd: number; volume24hUsd: number; change24hPct: number | null; holders: number; quote: { native: boolean; usd: number } }
+export type Coin = { volume1hUsd?: number; traders1h?: number; swaps?: number; supply?: string; burned?: string; launchedAt?: number; graduation?: { stage: string; progressBps: number }; address: Hex; name: string; symbol: string; imageUrl: string | null; priceUsd: number; price: string; marketCapUsd: number; volume24hUsd: number; change24hPct: number | null; holders: number; quote: { native: boolean; usd: number } }
+export type Trade = { id: number; t: number; txHash: string; sender: string; isBuy: boolean; quoteAmount: string; tokenAmount: string; price: string }
+export type Holder = { address: string; balance: string; pct: number; isCreator: boolean }
 export type Candle = { t: number; open: string; high: string; low: string; close: string }
 type Config = { chainId: number; rpc: string; api: string; relayer: string | null; contracts: Contracts | null }
 export type Info = { relayer: Hex; fees: { trade: bigint; enter: bigint; ride: bigint }; nextFerry: number; waiting: Record<string, number>; cap: bigint; exposure: bigint; feeBps: bigint; minRiders: bigint; ferries: bigint; paused: boolean }
@@ -72,6 +74,9 @@ class Store {
     } catch { this.coinsError = 'Montra prices are not loading. Retrying.' }
     this.bump(); return this.coins
   }
+  async trades(a: Hex): Promise<Trade[]> { const r = await fetch(`${this.cfg.api}/api/tokens/${a.toLowerCase()}/trades?limit=40`); if (!r.ok) throw new Error(); return ((await r.json()).trades ?? []) as Trade[] }
+  async holders(a: Hex): Promise<Holder[]> { const r = await fetch(`${this.cfg.api}/api/tokens/${a.toLowerCase()}/holders?limit=10`); if (!r.ok) throw new Error(); return ((await r.json()).holders ?? []) as Holder[] }
+  get vaultAddrs() { const c = this.cfg?.contracts; return c ? [c.vault, c.adapter, c.gate].filter(Boolean).map(x => String(x).toLowerCase()) : [] }
   async candles(a: Hex, interval: string): Promise<Candle[]> {
     const r = await fetch(`${this.cfg.api}/api/tokens/${a.toLowerCase()}/candles?interval=${interval}&limit=300`); if (!r.ok) throw new Error()
     const j = await r.json(); return (Array.isArray(j) ? j : Object.values(j).find(Array.isArray) ?? []) as Candle[]

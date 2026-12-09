@@ -70,7 +70,7 @@ button,input{font:inherit;color:inherit}button{cursor:pointer;border:0;backgroun
 .eye{width:2.5rem;height:2.5rem;padding:0;display:grid;place-items:center;background:none;box-shadow:inset 0 0 0 1px var(--line2)}.eye:hover:not(:disabled){background:var(--paper)}.eye svg{width:1.1rem;height:1.1rem;fill:none;stroke:var(--ink);stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}.eye[aria-pressed=true],.eye[aria-pressed=true]:hover:not(:disabled){background:var(--ink)}.eye[aria-pressed=true] svg{stroke:var(--glass)}
 .pill{display:inline-flex;align-items:center;gap:.5rem;height:2.5rem;padding:0 1.1rem 0 .95rem;border-radius:999px;background:var(--ink);color:var(--faint);font-size:.9rem;white-space:nowrap}.pill i{width:.45rem;height:.45rem;border-radius:50%;background:var(--pink)}.pill b{font-family:var(--display);font-size:1.02rem;font-weight:600;color:var(--glass);letter-spacing:-.01em}
 
-.app main{grid-row:3;display:grid;grid-template-columns:290px minmax(0,1fr) 380px;min-height:0}
+.app main{grid-row:3;display:grid;grid-template-columns:250px minmax(0,1fr) 310px 380px;min-height:0}
 .app main>section{min-height:0;overflow:auto}
 .card{background:var(--paper);border-radius:24px;padding:1.3rem;box-shadow:0 1px 0 rgba(26,15,20,.04),0 18px 40px -28px rgba(26,15,20,.35)}
 .card.ink{background:var(--ink);color:var(--glass)}.card.ink small,.card.ink .note:not(.bad):not(.good){color:var(--faint)}
@@ -97,9 +97,25 @@ button,input{font:inherit;color:inherit}button{cursor:pointer;border:0;backgroun
 .chart{flex:1;min-height:360px;display:flex;flex-direction:column;position:relative;margin-top:1.1rem}
 .chart-top{display:flex;align-items:center;gap:1.4rem;flex-wrap:wrap;padding-bottom:.5rem}
 .ivs{background:var(--paper);border-radius:999px;padding:3px}.ivs button{height:1.9rem;padding:0 .75rem;border-radius:999px;font-size:.84rem;color:var(--soft);display:inline-flex;align-items:center}.ivs button:hover:not(:disabled){background:var(--glass);color:var(--ink)}.chart .ivs button[aria-pressed=true],.chart .ivs button[aria-pressed=true]:hover:not(:disabled){background:var(--ink);color:var(--glass)}
-.ohlc{display:flex;flex-wrap:wrap;gap:.2rem 1rem;font-size:.82rem;color:var(--faint);font-variant-numeric:tabular-nums}.ohlc b{color:var(--ink);font-weight:600}.ohlc b.down{color:#d6457a}
+.ohlc{display:flex;flex-wrap:wrap;gap:.2rem 1rem;font-size:.82rem;color:var(--faint);font-variant-numeric:tabular-nums}.ohlc b{color:var(--ink);font-weight:600}.ohlc b.down{color:#d6457a}.ohlc b.upc{color:var(--up)}
 .plot{flex:1;min-height:0;border-radius:20px;overflow:hidden}.over{position:absolute;inset:50% 0 auto;text-align:center}
 .credit{margin-left:auto;font-size:.72rem;color:var(--faint);text-decoration:none;opacity:.7}.credit:hover{opacity:1}
+
+/* the technical column */
+.market{border-left:1px solid var(--line);border-right:1px solid var(--line);display:flex;flex-direction:column;font-size:.84rem;font-variant-numeric:tabular-nums}
+.blk{padding:1rem 1.1rem;border-bottom:1px solid var(--line)}.blk:last-child{border-bottom:0;flex:1}
+.app h4{display:flex;justify-content:space-between;align-items:center;font-family:var(--display);font-size:.95rem;font-weight:600;letter-spacing:-.01em;margin-bottom:.7rem}.app h4 small{font-family:'Funnel Sans Variable';font-weight:400;font-size:.76rem;color:var(--faint);display:inline-flex;align-items:center;gap:.35rem}
+.app .kv{display:grid;grid-template-columns:1fr 1fr;gap:.55rem .9rem}.app .kv div{display:block;padding:0}.app .kv dt{font-size:.72rem;color:var(--faint)}.app .kv dd{text-align:left;font-weight:600;font-size:.9rem;margin-top:.05rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.kv .quiet{font:600 .84rem ui-monospace,Menlo,monospace;padding:0;color:var(--ink)}
+.stage-bar{margin-top:.9rem}.stage-bar p{display:flex;justify-content:space-between;font-size:.76rem;color:var(--soft);margin-bottom:.35rem}.stage-bar i,.meter{display:block;height:6px;border-radius:6px;background:var(--line);overflow:hidden}.stage-bar em,.meter i{display:block;height:100%;border-radius:6px;background:var(--ink)}
+.flow{height:8px;border-radius:8px;background:var(--pink);overflow:hidden}.flow i{display:block;height:100%;background:var(--ink);border-right:2px solid var(--glass);transition:width .6s}.flow-l{display:flex;justify-content:space-between;font-size:.76rem;color:var(--soft);margin-top:.35rem}
+.hbar{display:flex;height:8px;border-radius:8px;overflow:hidden;gap:2px;margin-bottom:.6rem}.hbar i{background:var(--ink);min-width:2px}.hbar i:nth-child(n+2){background:#4a3a42}.hbar i:nth-child(n+4){background:#8a7680}.hbar i:nth-child(n+7){background:#b9a8b0}.hbar b{background:var(--line)}
+.hl li{display:flex;align-items:center;gap:.5rem;padding:.28rem 0}.hl span{width:1rem;color:var(--faint);font-size:.74rem}.hl code{font:.8rem ui-monospace,Menlo,monospace;color:var(--soft)}.hl em{font-style:normal;font-size:.68rem;background:var(--blush);padding:.05rem .4rem;border-radius:999px}.hl b{margin-left:auto}
+.tape ul{display:flex;flex-direction:column}.tape li{display:grid;grid-template-columns:2.6rem 1fr auto 2.2rem;align-items:center;gap:.5rem;padding:.32rem .3rem;margin:0 -.3rem;border-radius:8px}.tape li.new{animation:flash 1.4s ease-out}
+@keyframes flash{from{background:rgba(247,141,177,.35)}}
+.tape .buy,.tape .sell{font-size:.72rem;font-weight:650}.tape .buy{color:var(--ink)}.tape .sell{color:#d6457a}.tape code{font:.76rem ui-monospace,Menlo,monospace;color:var(--faint)}.tape em{font-style:normal;font:600 .7rem 'Funnel Sans Variable';background:var(--pink);color:var(--ink);padding:.1rem .45rem;border-radius:999px}.tape time{text-align:right;color:var(--faint);font-size:.74rem}
+.dot{width:.45rem;height:.45rem;border-radius:50%;background:#34d399;animation:pulse 2s infinite}
+@keyframes pulse{70%{box-shadow:0 0 0 .4rem rgba(52,211,153,0)}from{box-shadow:0 0 0 0 rgba(52,211,153,.5)}}
+.vault h4{margin-bottom:.6rem}.vault .meter{margin-bottom:.9rem}.vault .meter i{background:var(--pink)}
 
 /* positions and activity, under the chart */
 .positions{margin-top:1.2rem;border-top:1px solid var(--line)}
@@ -146,11 +162,11 @@ button,input{font:inherit;color:inherit}button{cursor:pointer;border:0;backgroun
 .veiled .card.ink .money,.veiled .pill .money{text-shadow:0 0 12px rgba(240,233,236,.7)}
 .veiled .money:hover,.veiled .money:active{color:inherit!important;text-shadow:none}
 
-@media(max-width:1180px){.app main{grid-template-columns:240px minmax(0,1fr) 340px}.app .stats{margin-left:0;flex-basis:100%}}
+@media(max-width:1500px){.app main{grid-template-columns:230px minmax(0,1fr) 290px 350px}}@media(max-width:1180px){.app main{grid-template-columns:minmax(0,1fr) 290px 340px}.coins{display:none}.listing .coins{display:flex}}
 @media(max-width:820px){.app{height:auto;min-height:100dvh;padding-bottom:calc(5rem + env(safe-area-inset-bottom))}.app>header{position:sticky;top:0;background:rgba(240,233,236,.88);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);z-index:5;padding:0 1rem;height:3.8rem;gap:.7rem}header .brand svg:last-child{display:none}
   .app nav{position:fixed;left:.7rem;right:.7rem;bottom:calc(.7rem + env(safe-area-inset-bottom));z-index:6;height:3.4rem;gap:0;padding:4px;justify-content:space-between;background:rgba(26,15,20,.92);border-radius:999px;backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);box-shadow:0 12px 30px -10px rgba(26,15,20,.5)}.app nav button{flex:1;font-size:.84rem;color:var(--faint);border-radius:999px}.app nav button[aria-current],.app nav button[aria-current]:hover:not(:disabled){background:var(--pink);color:var(--ink)}.app nav button[aria-current]::after{display:none}
   .app main{display:flex;flex-direction:column}.app main>section{overflow:visible}.coins{display:none;border:0;padding:1rem}.listing .coins{display:flex;order:1}.listing .coins ul{max-height:70dvh}.mid{order:0;padding:1rem}.listing .chart,.listing .stats,.listing .px,.listing .positions{display:none}
-  .side{order:2;padding:0 .7rem 1rem}.coin{pointer-events:auto}.coin b{font-size:1.7rem}.px b{font-size:1.5rem}.coin em{display:block;font-style:normal;color:var(--soft);font-size:.8rem;text-decoration:underline;text-underline-offset:3px}
+  .side{order:2;padding:0 .7rem 1rem}.market{order:3;border:0;border-top:1px solid var(--line)}.coin{pointer-events:auto}.coin b{font-size:1.7rem}.px b{font-size:1.5rem}.coin em{display:block;font-style:normal;color:var(--soft);font-size:.8rem;text-decoration:underline;text-underline-offset:3px}
   .chart{flex:none;height:340px}.app input{font-size:16px}.positions{order:3}}
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{transition:none!important;animation:none!important}}
 /* 80% on computers. Anything sized to the screen is scaled back up. */

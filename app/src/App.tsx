@@ -1,9 +1,9 @@
 import { Seal, Wordmark } from './brand'
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import { createChart, ColorType, CrosshairMode, LineStyle } from 'lightweight-charts'
+import { createChart, ColorType, CrosshairMode, LineStyle, LineType } from 'lightweight-charts'
 import { formatEther, isAddress, parseEther, type Hex } from 'viem'
 import { HYPE } from './zk/core'
-import { SIZES, passkeysWork, same, store, trace, useStore, type Coin, type Rules } from './store'
+import { SIZES, passkeysWork, same, store, trace, useStore, type Coin, type Holder, type Rules, type Trade } from './store'
 
 const usd = (n: number) => (n >= 1e6 ? `$${(n / 1e6).toFixed(2)}M` : n >= 1e3 ? `$${(n / 1e3).toFixed(1)}K` : `$${n.toFixed(n < 1 ? 4 : 2)}`)
 const num = (n: number) => (n >= 1e6 ? `${(n / 1e6).toFixed(2)}M` : n >= 1e3 ? `${(n / 1e3).toFixed(1)}K` : n >= 1 ? n.toFixed(2) : String(Number(n.toPrecision(3))))
@@ -42,7 +42,7 @@ function Coins({ pick }: { pick: () => void }) {
 const IVS = ['1m', '5m', '15m', '1h', '4h', '1d']
 type Bar = { o: number; h: number; l: number; c: number; v: number }
 function Chart({ coin }: { coin: Coin }) {
-  const box = useRef<HTMLDivElement>(null), [iv, setIv] = useState('1m'), [msg, setMsg] = useState(''), [leg, setLeg] = useState<Bar | null>(null), last = useRef<Bar | null>(null)
+  const box = useRef<HTMLDivElement>(null), [iv, setIv] = useState('1m'), first = useRef<number | null>(null), [msg, setMsg] = useState(''), [leg, setLeg] = useState<Bar | null>(null), last = useRef<Bar | null>(null)
   useEffect(() => {
     const el = box.current!; let live = true
     // One number of decimals for the whole axis, picked from the coin's price.
@@ -56,8 +56,8 @@ function Chart({ coin }: { coin: Coin }) {
       timeScale: { borderVisible: false, timeVisible: true, barSpacing: 11, minBarSpacing: 4, rightOffset: 4 },
       handleScale: { axisPressedMouseMove: { time: true, price: false } },
     })
-    // Ink candles up, pink candles down: the same marks as the brand.
-    const ser = ch.addCandlestickSeries({ upColor: '#1a0f14', downColor: '#f78db1', wickUpColor: '#1a0f14', wickDownColor: '#f27aa3', borderVisible: false, priceLineColor: '#f27aa3', priceLineStyle: LineStyle.Dotted, priceFormat: { type: 'custom', formatter: (n: number) => n.toFixed(dp), minMove: 1e-14 } })
+    // One ink line over a pink wash, like the brand's glass.
+    const ser = ch.addAreaSeries({ lineColor: '#1a0f14', lineWidth: 2, topColor: 'rgba(247,141,177,.42)', bottomColor: 'rgba(247,141,177,0)', crosshairMarkerRadius: 4.5, crosshairMarkerBorderColor: '#fff', crosshairMarkerBackgroundColor: '#1a0f14', lineType: LineType.Curved, priceLineColor: '#f27aa3', priceLineStyle: LineStyle.Dotted, priceFormat: { type: 'custom', formatter: (n: number) => n.toFixed(dp), minMove: 1e-14 } })
     const vol = ch.addHistogramSeries({ priceScaleId: 'v', priceFormat: { type: 'volume' }, lastValueVisible: false, priceLineVisible: false })
     ch.priceScale('v').applyOptions({ scaleMargins: { top: .82, bottom: 0 } })
     const bars = new Map<number, Bar>()
@@ -67,20 +67,19 @@ function Chart({ coin }: { coin: Coin }) {
         const c = await store.candles(coin.address, iv); if (!live) return; const k = coin.quote.usd
         const rows = c.map(x => ({ time: Math.floor(x.t / 1000), o: +x.open * k, h: +x.high * k, l: +x.low * k, c: +x.close * k, v: (Number((x as { volumeQuote?: string }).volumeQuote ?? 0) / 1e18) * k })) // volume comes in HYPE's smallest unit
         bars.clear(); for (const r of rows) bars.set(r.time, r)
-        ser.setData(rows.map(r => ({ time: r.time as never, open: r.o, high: r.h, low: r.l, close: r.c })))
+        ser.setData(rows.map(r => ({ time: r.time as never, value: r.c })))
         vol.setData(rows.map(r => ({ time: r.time as never, value: r.v, color: r.c >= r.o ? 'rgba(26,15,20,.13)' : 'rgba(247,141,177,.35)' })))
-        last.current = rows.at(-1) ?? null; setLeg(l => l ?? last.current)
+        first.current = rows[0]?.c ?? null; last.current = rows.at(-1) ?? null; setLeg(l => l ?? last.current)
         setMsg(c.length ? '' : 'No trades in this range yet'); if (fit) ch.timeScale().scrollToRealTime()
       } catch { if (live) setMsg('The chart is not loading. Retrying.') }
     }
     void load(true); const t = setInterval(() => void load(false), iv === '1m' ? 10_000 : 20_000)
     return () => { live = false; clearInterval(t); ch.remove() }
   }, [coin.address, iv])
-  const up = leg ? leg.c >= leg.o : true
   return <div className="chart">
     <div className="chart-top">
       <div className="seg ivs" role="group" aria-label="Candle size">{IVS.map(x => <button key={x} aria-pressed={x === iv} onClick={() => setIv(x)}>{x}</button>)}</div>
-      {leg && <p className="ohlc"><span>O <b>{price(leg.o)}</b></span><span>H <b>{price(leg.h)}</b></span><span>L <b>{price(leg.l)}</b></span><span>C <b className={up ? '' : 'down'}>{price(leg.c)}</b></span>{leg.v > 0 && <span>Vol <b>{usd(leg.v)}</b></span>}</p>}
+      {leg && <p className="ohlc"><span>Price <b>{price(leg.c)}</b></span>{first.current ? <span>Range <b className={leg.c >= first.current ? 'upc' : 'down'}>{leg.c >= first.current ? '+' : ''}{(((leg.c - first.current) / first.current) * 100).toFixed(2)}%</b></span> : null}<span>High <b>{price(leg.h)}</b></span><span>Low <b>{price(leg.l)}</b></span>{leg.v > 0 && <span>Vol <b>{usd(leg.v)}</b></span>}</p>}
       <a className="credit" href="https://www.tradingview.com/" target="_blank" rel="noreferrer">Chart by TradingView</a>
     </div>
     <div className="plot" ref={box} />{msg && <p className="note over">{msg}</p>}
@@ -110,6 +109,49 @@ function Holdings({ notes, title }: { notes?: typeof store.notes; title?: string
   const rows = useMemo(() => { const m = new Map<string, bigint>(); for (const x of n) m.set(x.token.toLowerCase(), (m.get(x.token.toLowerCase()) ?? 0n) + x.amount); return [...m].filter(([t]) => t !== HYPE.toLowerCase()) }, [n, s.v])
   return <div className="hold"><p className="bal"><small>{title ?? 'Private balance'}</small><b className="money">{amt(s.balance(HYPE, n))} <i>HYPE</i></b></p>
     {rows.length > 0 && <ul>{rows.map(([t, b]) => { const c = s.coins.find(c => same(c.address, t)); return <li key={t}><button className="row" onClick={() => { if (c) { store.coin = c; store.bump() } }}>{c ? <Pic c={c} /> : <span className="pic">?</span>}<span className="sym"><b>{c?.symbol ?? short(t)}</b><small className="money">{amt(b)}</small></span><span className="r"><b className="money">{c ? usd(Number(formatEther(b)) * c.priceUsd) : ''}</b></span></button></li> })}</ul>}</div>
+}
+
+const ago = (t: number) => { const s = Math.max(0, Math.round((Date.now() - t) / 1000)); return s < 60 ? `${s}s` : s < 3600 ? `${Math.floor(s / 60)}m` : s < 86400 ? `${Math.floor(s / 3600)}h` : `${Math.floor(s / 86400)}d` }
+const big = (w?: string) => (w ? Number(BigInt(w) / 10n ** 12n) / 1e6 : 0)
+/** The technical column: market numbers, who holds it, and every trade as it lands. */
+function Market({ coin }: { coin: Coin }) {
+  const s = useStore(), [trades, setTrades] = useState<Trade[] | null>(null), [holders, setHolders] = useState<Holder[] | null>(null), seen = useRef(new Set<number>()), [, tick] = useState(0)
+  useEffect(() => {
+    let live = true; seen.current = new Set(); setTrades(null); setHolders(null)
+    const t1 = () => store.trades(coin.address).then(x => { if (live) setTrades(x) }).catch(() => live && setTrades(t => t ?? []))
+    const t2 = () => store.holders(coin.address).then(x => { if (live) setHolders(x) }).catch(() => live && setHolders(h => h ?? []))
+    void t1(); void t2(); const a = setInterval(t1, 5000), b = setInterval(t2, 30000), c = setInterval(() => tick(x => x + 1), 1000)
+    return () => { live = false; clearInterval(a); clearInterval(b); clearInterval(c) }
+  }, [coin.address])
+  const k = coin.quote.usd, supply = big(coin.supply), burned = big(coin.burned), stage = coin.graduation, top = (holders ?? []).reduce((a, h) => a + h.pct, 0)
+  const buys = (trades ?? []).filter(t => t.isBuy).length, flow = trades?.length ? buys / trades.length : .5, vault = s.vaultAddrs
+  const fresh = (id: number) => { const n = !seen.current.has(id); seen.current.add(id); return n }
+  return <section className="market" aria-label="Market">
+    <div className="blk"><h4>Market</h4><dl className="kv">
+      <div><dt>Market cap</dt><dd>{usd(coin.marketCapUsd)}</dd></div><div><dt>Volume 24h</dt><dd>{usd(coin.volume24hUsd)}</dd></div>
+      <div><dt>Volume 1h</dt><dd>{coin.volume1hUsd != null ? usd(coin.volume1hUsd) : '…'}</dd></div><div><dt>Traders 1h</dt><dd>{coin.traders1h ?? '…'}</dd></div>
+      <div><dt>Holders</dt><dd>{coin.holders.toLocaleString()}</dd></div><div><dt>Swaps</dt><dd>{coin.swaps != null ? num(coin.swaps) : '…'}</dd></div>
+      <div><dt>Supply</dt><dd>{supply ? num(supply - burned) : '…'}</dd></div><div><dt>Burned</dt><dd>{supply ? `${((burned / supply) * 100).toFixed(1)}%` : '…'}</dd></div>
+      <div><dt>Age</dt><dd>{coin.launchedAt ? ago(coin.launchedAt) : '…'}</dd></div><div><dt>Contract</dt><dd><Copy text={coin.address}>{short(coin.address)}</Copy></dd></div>
+    </dl>
+    {stage && <div className="stage-bar"><p><span>{stage.stage === 'graduated' ? 'Graduated' : 'Bonding curve'}</span><b>{(stage.progressBps / 100).toFixed(0)}%</b></p><i><em style={{ width: `${stage.progressBps / 100}%` }} /></i></div>}</div>
+    <div className="blk"><h4>Order flow<small>last {trades?.length ?? 0} trades</small></h4><div className="flow"><i style={{ width: `${flow * 100}%` }} /></div><p className="flow-l"><span>{buys} buys</span><span>{(trades?.length ?? 0) - buys} sells</span></p></div>
+    <div className="blk"><h4>Top holders<small>{holders?.length ? `top ${holders.length} own ${top.toFixed(1)}%` : ''}</small></h4>
+      {holders?.length ? <><div className="hbar">{holders.map(h => <i key={h.address} style={{ flexGrow: h.pct }} title={`${h.pct.toFixed(2)}%`} />)}<b style={{ flexGrow: Math.max(0, 100 - top) }} /></div>
+        <ul className="hl">{holders.slice(0, 5).map((h, i) => <li key={h.address}><span>{i + 1}</span><code>{short(h.address)}</code>{h.isCreator && <em>dev</em>}<b>{h.pct.toFixed(2)}%</b></li>)}</ul></> : <p className="empty">{holders ? 'No holder data.' : 'Loading'}</p>}</div>
+    <div className="blk tape"><h4>Trades<small><i className="dot" />live</small></h4>
+      {trades?.length ? <ul>{trades.slice(0, 24).map(t => { const ours = vault.includes(t.sender.toLowerCase()); return <li key={t.id} className={fresh(t.id) && seen.current.size > trades.length ? 'new' : ''}>
+        <span className={t.isBuy ? 'buy' : 'sell'}>{t.isBuy ? 'Buy' : 'Sell'}</span><b>{usd(big(t.quoteAmount) * k)}</b><code>{ours ? <em>Sorien</em> : short(t.sender)}</code><time>{ago(t.t)}</time></li> })}</ul> : <p className="empty">{trades ? 'No trades yet.' : 'Loading'}</p>}</div>
+  </section>
+}
+
+function Vault() {
+  const s = useStore(), [, tick] = useState(0); useEffect(() => { const t = setInterval(() => tick(x => x + 1), 1000); return () => clearInterval(t) }, [])
+  if (!s.info) return null
+  const fill = s.info.cap ? Number((s.info.exposure * 10000n) / s.info.cap) / 100 : 0, left = Math.max(0, s.info.nextFerry - Date.now())
+  return <div className="card vault"><h4>The vault<small>shared by everyone</small></h4>
+    <div className="meter"><i style={{ width: `${Math.min(100, fill)}%` }} /></div>
+    <dl className="kv"><div><dt>Inside</dt><dd>{amt(s.info.exposure)} HYPE</dd></div><div><dt>Limit</dt><dd>{amt(s.info.cap)} HYPE</dd></div><div><dt>Next ferry</dt><dd>{Math.floor(left / 60000)}:{String(Math.floor(left / 1000) % 60).padStart(2, '0')}</dd></div><div><dt>Fee</dt><dd>{Number(s.info.feeBps) / 100}%</dd></div></dl></div>
 }
 
 function Positions({ go }: { go: (t: (typeof TABS)[number]) => void }) {
@@ -235,8 +277,9 @@ function Terminal() {
       <section className="mid">{c ? <>
         <div className="head"><button className="coin" onClick={() => setList(!list)}><Pic c={c} /><span><b>{c.symbol}</b><small>{c.name}</small></span><em>Change</em></button>
           <p className="px"><b>{price(c.priceUsd)}</b><Chg v={c.change24hPct} /></p>
-          <dl className="stats"><div><dt>Market cap</dt><dd>{usd(c.marketCapUsd)}</dd></div><div><dt>24h volume</dt><dd>{usd(c.volume24hUsd)}</dd></div><div><dt>Holders</dt><dd>{c.holders.toLocaleString()}</dd></div><div><dt>Contract</dt><dd><Copy text={c.address}>{short(c.address)}</Copy></dd></div></dl></div>
+</div>
         <Chart coin={c} /><Positions go={setT} /></> : <p className="note">{s.coinsError || 'Loading coins'}</p>}</section>
-      <section className="side">{!s.seed ? <Start /> : t === 'Trade' ? <>{c && <Trade coin={c} />}<div className="card ink wallet"><p className="bal"><small>Private balance</small><b className="money">{amt(s.balance(HYPE))} <i>HYPE</i></b></p><div className="two"><button onClick={() => setT('Deposit')}>Deposit</button><button onClick={() => setT('Withdraw')}>Withdraw</button></div></div></> : t === 'Deposit' ? <Deposit /> : t === 'Withdraw' ? <Withdraw /> : t === 'Agent' ? <Agent /> : <Account />}</section>
+      {c && <Market coin={c} />}
+      <section className="side">{!s.seed ? <Start /> : t === 'Trade' ? <>{c && <Trade coin={c} />}<div className="card ink wallet"><p className="bal"><small>Private balance</small><b className="money">{amt(s.balance(HYPE))} <i>HYPE</i></b></p><div className="two"><button onClick={() => setT('Deposit')}>Deposit</button><button onClick={() => setT('Withdraw')}>Withdraw</button></div></div><Vault /></> : t === 'Deposit' ? <Deposit /> : t === 'Withdraw' ? <Withdraw /> : t === 'Agent' ? <Agent /> : <Account />}</section>
     </main></div>
 }
