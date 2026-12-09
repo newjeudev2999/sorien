@@ -142,9 +142,7 @@ button,input{font:inherit;color:inherit}button{cursor:pointer;border:0;backgroun
 .trade dl{border-top:1px solid var(--line);padding-top:.6rem}.trade .go{height:3.3rem;padding:0;font-size:1.05rem;display:flex;align-items:center;justify-content:center}
 .go{display:inline-flex;align-items:center;justify-content:center;text-align:center}
 .wallet{display:flex;flex-direction:column;gap:1rem;position:relative;overflow:hidden}
-.wallet::before{content:'';position:absolute;inset:0 0 auto;height:5px;background:var(--ribs),var(--pink)}
 .wallet{gap:.85rem;padding:1.35rem 1.4rem 1.4rem}
-.wallet::after{content:'';position:absolute;right:-30%;top:-60%;width:90%;aspect-ratio:1;border-radius:50%;background:radial-gradient(closest-side,rgba(247,141,177,.28),transparent);pointer-events:none}
 .w-top{display:flex;justify-content:space-between;align-items:center;margin-top:.2rem}.w-top small{color:var(--faint);font-size:.84rem}
 .w-k{height:1.5rem;padding:0 .6rem;border-radius:999px;background:rgba(255,255,255,.08);font-size:.76rem;display:inline-flex;align-items:center;color:var(--faint);font-variant-numeric:tabular-nums}
 .w-total{font-family:var(--display);font-size:2.9rem;font-weight:600;letter-spacing:-.05em;line-height:1;font-variant-numeric:tabular-nums}
@@ -193,3 +191,5 @@ button,input{font:inherit;color:inherit}button{cursor:pointer;border:0;backgroun
   .side .chips button:hover:not(:disabled){background:var(--blush);box-shadow:none}
   .side .seg.big button[aria-pressed=true]{box-shadow:none}
 }
+
+.px .tick{animation:tick .9s ease-out}@keyframes tick{from{background:var(--blush);box-shadow:0 0 0 .25rem var(--blush)}to{background:transparent;box-shadow:0 0 0 .25rem transparent}}.px .tick{border-radius:.4rem}@media (prefers-reduced-motion:reduce){.px .tick{animation:none}}

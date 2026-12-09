@@ -40,6 +40,11 @@ function Coins({ pick }: { pick: () => void }) {
   </section>
 }
 
+/** New trades, as they land, for anything on screen that wants them. */
+const bus = new EventTarget()
+type Fresh = { coin: string; trades: Trade[] }
+const SECS: Record<string, number> = { '1m': 60, '5m': 300, '15m': 900, '1h': 3600, '4h': 14400, '1d': 86400 }
+
 const IVS = ['1m', '5m', '15m', '1h', '4h', '1d']
 type Bar = { o: number; h: number; l: number; c: number; v: number }
 function Chart({ coin }: { coin: Coin }) {
@@ -62,7 +67,22 @@ function Chart({ coin }: { coin: Coin }) {
     const vol = ch.addHistogramSeries({ priceScaleId: 'v', priceFormat: { type: 'volume' }, lastValueVisible: false, priceLineVisible: false })
     ch.priceScale('v').applyOptions({ scaleMargins: { top: .82, bottom: 0 } })
     const bars = new Map<number, Bar>()
-    ch.subscribeCrosshairMove(p => { const b = p.time != null ? bars.get(p.time as number) : undefined; setLeg(b ?? last.current) })
+    let hover = false
+    ch.subscribeCrosshairMove(p => { const b = p.time != null ? bars.get(p.time as number) : undefined; hover = !!b; setLeg(b ?? last.current) })
+    // Each trade moves the line the moment it lands, between full reloads.
+    const onFresh = (e: Event) => {
+      const d = (e as CustomEvent<Fresh>).detail; if (d.coin !== coin.address.toLowerCase() || !bars.size) return
+      const k = coin.quote.usd, step = SECS[iv]
+      for (const t of [...d.trades].sort((a, b) => a.t - b.t)) {
+        const time = Math.floor(t.t / 1000 / step) * step, p = +t.price * k, v = (Number(t.quoteAmount) / 1e18) * k, lastT = last.current ? Math.max(...bars.keys()) : 0
+        if (!p || time < lastT) continue
+        const b = bars.get(time) ?? { o: last.current?.c ?? p, h: p, l: p, c: p, v: 0 }
+        b.h = Math.max(b.h, p); b.l = Math.min(b.l, p); b.c = p; b.v += v; bars.set(time, b); last.current = b
+        ser.update({ time: time as never, value: p }); vol.update({ time: time as never, value: b.v, color: b.c >= b.o ? 'rgba(26,15,20,.13)' : 'rgba(247,141,177,.35)' })
+      }
+      if (!hover) setLeg({ ...last.current! })
+    }
+    bus.addEventListener('fresh', onFresh)
     const load = async (fit: boolean) => {
       try {
         const c = await store.candles(coin.address, iv); if (!live) return; const k = coin.quote.usd
@@ -74,8 +94,8 @@ function Chart({ coin }: { coin: Coin }) {
         setMsg(c.length ? '' : 'No trades in this range yet'); if (fit) ch.timeScale().scrollToRealTime()
       } catch { if (live) setMsg('The chart is not loading. Retrying.') }
     }
-    void load(true); const t = setInterval(() => void load(false), iv === '1m' ? 10_000 : 20_000)
-    return () => { live = false; clearInterval(t); ch.remove() }
+    void load(true); const t = setInterval(() => void load(false), iv === '1m' ? 30_000 : 60_000)
+    return () => { live = false; clearInterval(t); bus.removeEventListener('fresh', onFresh); ch.remove() }
   }, [coin.address, iv])
   return <div className="chart">
     <div className="chart-top">
@@ -139,9 +159,17 @@ function Market({ coin }: { coin: Coin }) {
   const s = useStore(), [trades, setTrades] = useState<Trade[] | null>(null), [holders, setHolders] = useState<Holder[] | null>(null), seen = useRef(new Set<number>()), [, tick] = useState(0)
   useEffect(() => {
     let live = true; seen.current = new Set(); setTrades(null); setHolders(null)
-    const t1 = () => store.trades(coin.address).then(x => { if (live) setTrades(x) }).catch(() => live && setTrades(t => t ?? []))
+    let known: Set<number> | null = null
+    const t1 = () => document.hidden ? undefined : store.trades(coin.address).then(x => {
+      if (!live) return; setTrades(x)
+      const add = known ? x.filter(t => !known!.has(t.id)) : []; known = new Set(x.map(t => t.id))
+      if (add.length) {
+        bus.dispatchEvent(new CustomEvent<Fresh>('fresh', { detail: { coin: coin.address.toLowerCase(), trades: add } }))
+        const top = add.reduce((a, b) => (b.t > a.t ? b : a)); coin.price = top.price; coin.priceUsd = +top.price * coin.quote.usd; store.bump()
+      }
+    }).catch(() => live && setTrades(t => t ?? []))
     const t2 = () => store.holders(coin.address).then(x => { if (live) setHolders(x) }).catch(() => live && setHolders(h => h ?? []))
-    void t1(); void t2(); const a = setInterval(t1, 5000), b = setInterval(t2, 30000), c = setInterval(() => tick(x => x + 1), 1000)
+    void t1(); void t2(); const a = setInterval(t1, 2000), b = setInterval(t2, 30000), c = setInterval(() => tick(x => x + 1), 1000)
     return () => { live = false; clearInterval(a); clearInterval(b); clearInterval(c) }
   }, [coin.address])
   const k = coin.quote.usd, supply = big(coin.supply), burned = big(coin.burned), stage = coin.graduation, top = (holders ?? []).reduce((a, h) => a + h.pct, 0)
@@ -294,7 +322,7 @@ function Terminal() {
       <Coins pick={() => { setList(false); setT('Trade') }} />
       <section className="mid">{c ? <>
         <div className="head"><button className="coin" onClick={() => setList(!list)}><Pic c={c} /><span><b>{c.symbol}</b><small>{c.name}</small></span><em>Change</em></button>
-          <p className="px"><b>{price(c.priceUsd)}</b><Chg v={c.change24hPct} /></p>
+          <p className="px"><b key={c.priceUsd} className="tick">{price(c.priceUsd)}</b><Chg v={c.change24hPct} /></p>
 </div>
         <Chart coin={c} /><Positions go={setT} /></> : <p className="note">{s.coinsError || 'Loading coins'}</p>}</section>
       {c && <Market coin={c} />}

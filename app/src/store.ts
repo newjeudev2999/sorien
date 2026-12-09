@@ -60,7 +60,7 @@ class Store {
     this.pub = createPublicClient({ chain, transport: http(this.cfg.rpc) }) as PublicClient
     if (this.cfg.contracts) this.chain = new Chain(this.pub, this.cfg.contracts, this.cfg.chainId)
     this.bump(); void this.loadCoins(); void this.refresh()
-    setInterval(() => void this.loadCoins(), 15_000); setInterval(() => void this.refresh(), 8_000); setInterval(() => void this.agent(), 12_000)
+    setInterval(() => { if (!document.hidden) void this.loadCoins() }, 10_000); setInterval(() => void this.refresh(), 8_000); setInterval(() => void this.agent(), 12_000)
   }
   async loadCoins(search?: string) {
     try {
