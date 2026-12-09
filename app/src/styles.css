@@ -180,3 +180,13 @@ button,input{font:inherit;color:inherit}button{cursor:pointer;border:0;backgroun
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{transition:none!important;animation:none!important}}
 /* 80% on computers. Anything sized to the screen is scaled back up. */
 @media(min-width:900px){.landing,.app{zoom:.8}.end{height:86svh;min-height:640px}.stage{height:min(92svh,950px);min-height:675px}.app{height:125dvh}}
+
+/* right column sits in the grid like the rest: no floating cards, just the drawn lines */
+@media(min-width:821px){
+  .side{padding:0;gap:0}
+  .side>.card,.side>.stack,.side>div>.card{border-radius:0;box-shadow:none;background:none;padding:1.2rem 1.3rem;border-bottom:1px solid var(--line)}
+  .side>.card.ink{background:var(--ink)}
+  .side>.wallet{border-bottom:0;padding:1.4rem 1.3rem 1.3rem}
+  .side>:last-child{border-bottom:0}
+  .side>.stack{min-height:100%}
+}
