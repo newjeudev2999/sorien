@@ -103,7 +103,7 @@ function Chart({ coin }: { coin: Coin }) {
       {leg && <p className="ohlc"><span>Price <b>{price(leg.c)}</b></span>{first.current ? <span>This view <b className={leg.c >= first.current ? 'upc' : 'down'}>{leg.c >= first.current ? '+' : ''}{(((leg.c - first.current) / first.current) * 100).toFixed(2)}%</b></span> : null}<span>High <b>{price(leg.h)}</b></span><span>Low <b>{price(leg.l)}</b></span>{leg.v > 0 && <span>Vol <b>{usd(leg.v)}</b></span>}</p>}
       <a className="credit" href="https://www.tradingview.com/" target="_blank" rel="noreferrer">Chart by TradingView</a>
     </div>
-    <div className="plot" ref={box} />{msg && <p className="note over">{msg}</p>}
+    <div className="plot-wrap"><Wordmark className="mark" aria-hidden="true" /><div className="plot" ref={box} /></div>{msg && <p className="note over">{msg}</p>}
   </div>
 }
 
