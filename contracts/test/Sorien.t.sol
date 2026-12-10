@@ -185,6 +185,7 @@ contract SorienTest is Test {
     }
     function test_floorCannotBeZero() public {
         uint256[] memory c = new uint256[](1); c[0] = 1 ether;
-        vm.expectRevert(SorienVault.BadAmount.selector); new SorienVault(new Yes(), IAdapter(address(ad)), owner, 20 ether, 5 ether, 0, c);
+        IVerifier y = new Yes();
+        vm.expectRevert(SorienVault.BadAmount.selector); new SorienVault(y, IAdapter(address(ad)), owner, 20 ether, 5 ether, 0, c);
     }
 }
