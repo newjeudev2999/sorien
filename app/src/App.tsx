@@ -1,6 +1,6 @@
 import { Seal, Wordmark } from './brand'
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import { createChart, ColorType, CrosshairMode, LineStyle, LineType } from 'lightweight-charts'
+import { createChart, ColorType, CrosshairMode, LineStyle, LineType, type ISeriesApi } from 'lightweight-charts'
 import { formatEther, isAddress, parseEther, type Hex } from 'viem'
 import { HYPE } from './zk/core'
 import { SIZES, passkeysWork, same, store, trace, useStore, type Coin, type Holder, type Rules, type Sort, type Trade } from './store'
@@ -31,14 +31,20 @@ const SORTS: [Sort, string][] = [['trending', 'Hot'], ['volume', 'Vol'], ['new',
 function Coins({ pick }: { pick: () => void }) {
   const s = useStore(), [q, setQ] = useState(''), [found, setFound] = useState<Coin[] | null>(null)
   useEffect(() => { if (q.trim().length < 2) { setFound(null); return } let live = true; const t = setTimeout(async () => { const r = await store.loadCoins(q.trim()); if (live) setFound(r) }, 250); return () => { live = false; clearTimeout(t) } }, [q])
-  const list = found ?? s.coins
+  const watch = useWatch(), [starred, setStarred] = useState(false), [wl, setWl] = useState<Coin[]>([])
+  useEffect(() => { if (!starred) return; let live = true; const f = () => store.byAddress(watch).then(x => live && setWl(watch.map(a => x.find(c => same(c.address, a))).filter(Boolean) as Coin[])); void f(); const t = setInterval(f, 15_000); return () => { live = false; clearInterval(t) } }, [starred, watch.join()])
+  const list = found ?? (starred ? wl : s.coins), [quick, setQuick] = useState(quickPref.get), qa = useAction(), [busy, setBusy] = useState('')
+  const quickBuy = (c: Coin) => { const w = toWei(quick); if (!w || !s.seed || s.step) return; setBusy(c.address); void qa.go(() => store.trade(c, true, w, 10), `Bought ${c.symbol} with ${quick} HYPE.`).finally(() => setBusy('')) }
   return <section className="coins" aria-label="Coins">
-    <span className="search"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5" /><path d="m16 16 4 4" /></svg><input type="search" placeholder="Search coins or paste an address" value={q} onChange={e => setQ(e.target.value)} aria-label="Search coins" /></span><div className="sorts" role="tablist" aria-label="Sort coins">{SORTS.map(([k, l]) => <button key={k} role="tab" aria-selected={!found && s.sort === k} onClick={() => { setQ(''); void store.sortBy(k) }}>{l}</button>)}</div>
-    {s.coinsError && <p className="note bad">{s.coinsError}</p>}
-    <ul onScroll={e => { const u = e.currentTarget; if (!found && u.scrollTop + u.clientHeight > u.scrollHeight - 400) void store.loadMore() }}>{list.map(c => <li key={c.address}><button className={s.coin && same(c.address, s.coin.address) ? 'row on' : 'row'} onClick={() => { store.coin = c; store.bump(); pick() }}>
-      <Pic c={c} /><span className="sym"><b>{c.symbol}</b><small>{c.name}</small></span><span className="r"><b>{usd(c.marketCapUsd)}</b><Chg v={c.change24hPct} /></span></button></li>)}
-      {!found && s.more && <li className="note more">Loading more coins</li>}
-      {!found && !list.length && !s.coinsError && <li className="note more">Loading coins</li>}
+    <span className="search"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5" /><path d="m16 16 4 4" /></svg><input type="search" placeholder="Search coins or paste an address" value={q} onChange={e => setQ(e.target.value)} aria-label="Search coins" /></span><div className="sorts" role="tablist" aria-label="Sort coins"><button role="tab" className="star" aria-selected={starred && !found} aria-label="Watchlist" title="Watchlist" onClick={() => { setQ(''); setStarred(true) }}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12 3.5 2.6 5.3 5.9.9-4.3 4.1 1 5.8-5.2-2.7-5.2 2.7 1-5.8-4.3-4.1 5.9-.9z" /></svg></button>{SORTS.map(([k, l]) => <button key={k} role="tab" aria-selected={!found && !starred && s.sort === k} onClick={() => { setQ(''); setStarred(false); void store.sortBy(k) }}>{l}</button>)}</div>
+    {s.seed && <label className="quick"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M13 3 5 14h6l-1 7 8-11h-6l1-7Z" /></svg><span>Quick buy</span><input inputMode="decimal" value={quick} aria-label="Quick buy amount in HYPE" onChange={e => { setQuick(e.target.value); if (toWei(e.target.value)) quickPref.set(e.target.value) }} /><b>HYPE</b></label>}
+    {qa.say}{s.coinsError && <p className="note bad">{s.coinsError}</p>}
+    <ul onScroll={e => { const u = e.currentTarget; if (!found && !starred && u.scrollTop + u.clientHeight > u.scrollHeight - 400) void store.loadMore() }}>{list.map(c => <li key={c.address}><button className={s.coin && same(c.address, s.coin.address) ? 'row on' : 'row'} onClick={() => { store.coin = c; store.bump(); pick() }}>
+      <Pic c={c} /><span className="sym"><b>{c.symbol}</b><small>{c.name}</small></span><span className="r"><b>{usd(c.marketCapUsd)}</b><Chg v={c.change24hPct} /></span></button>
+      {s.seed && <button className="qb" disabled={!!s.step || !toWei(quick)} aria-label={`Quick buy ${c.symbol} with ${quick} HYPE`} onClick={() => quickBuy(c)}>{busy === c.address ? '…' : <><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M13 3 5 14h6l-1 7 8-11h-6l1-7Z" /></svg>{quick}</>}</button>}</li>)}
+      {!found && !starred && s.more && <li className="note more">Loading more coins</li>}
+      {starred && !found && !wl.length && <li className="note more">{watch.length ? 'Loading your watchlist' : 'Star a coin from its chart to keep it here. The list stays on this device.'}</li>}
+      {!found && !starred && !list.length && !s.coinsError && <li className="note more">Loading coins</li>}
       {found && !found.length && <li className="note">No coin paired with HYPE matches that.</li>}</ul>
   </section>
 }
@@ -65,15 +71,27 @@ const ICON: Record<Mode, React.ReactNode> = {
 }
 
 
+const big = (w?: string) => (w ? Number(BigInt(w) / 10n ** 12n) / 1e6 : 0)
+type Unit = 'price' | 'mcap'; type Cur = 'usd' | 'hype'
+const chartPref = { get(): { unit: Unit; cur: Cur } { try { return { unit: 'price', cur: 'usd', ...JSON.parse(localStorage.getItem('sorien.chart') ?? '{}') } } catch { return { unit: 'price', cur: 'usd' } } }, set(v: { unit: Unit; cur: Cur }) { try { localStorage.setItem('sorien.chart', JSON.stringify(v)) } catch { /* private mode */ } } }
+const local = <T,>(k: string, d: T) => ({ get(): T { try { const v = localStorage.getItem('sorien.' + k); return v ? JSON.parse(v) : d } catch { return d } }, set(v: T) { try { localStorage.setItem('sorien.' + k, JSON.stringify(v)) } catch { /* private mode */ } } })
+const presetsPref = local<string[]>('presets', ['0.05', '0.1', '0.25', '0.5'])
+const quickPref = local<string>('quick', '0.1')
+const watchPref = local<string[]>('watch', [])
+type Alert = { id: number; coin: string; symbol: string; unit: 'price' | 'mcap'; above: boolean; at: number }
+const alertsPref = local<Alert[]>('alerts', [])
+function useWatch() { const [w, set] = useState(watchPref.get); useEffect(() => { const f = () => set(watchPref.get()); bus.addEventListener('watch', f); return () => bus.removeEventListener('watch', f) }, []); return w }
+const toggleWatch = (a: string) => { const w = watchPref.get(), k = a.toLowerCase(); watchPref.set(w.includes(k) ? w.filter(x => x !== k) : [k, ...w]); bus.dispatchEvent(new Event('watch')) }
 const IVS = ['1m', '5m', '15m', '1h', '4h', '1d']
 type Bar = { o: number; h: number; l: number; c: number; v: number }
 function Chart({ coin }: { coin: Coin }) {
-  const box = useRef<HTMLDivElement>(null), mode = useMode(), dk = mode !== 'light', mn = mode === 'midnight', [iv, setIv] = useState('1m'), first = useRef<number | null>(null), [msg, setMsg] = useState(''), [leg, setLeg] = useState<Bar | null>(null), last = useRef<Bar | null>(null)
+  const s = useStore(), box = useRef<HTMLDivElement>(null), sr = useRef<ISeriesApi<'Area'> | null>(null), [pref, setPref] = useState(chartPref.get), { unit, cur } = pref, mode = useMode(), dk = mode !== 'light', mn = mode === 'midnight', [iv, setIv] = useState('1m'), first = useRef<number | null>(null), [msg, setMsg] = useState(''), [leg, setLeg] = useState<Bar | null>(null), last = useRef<Bar | null>(null)
   useEffect(() => {
     const el = box.current!; let live = true
+    const sup = big(coin.supply) || 1, VK = cur === 'usd' ? coin.quote.usd : 1, M = VK * (unit === 'mcap' ? sup : 1)
     const INK = mn ? '#e8ecf6' : dk ? '#f0e9ec' : '#1a0f14', inkA = (a: number) => mn ? `rgba(232,236,246,${a})` : dk ? `rgba(240,233,236,${a})` : `rgba(26,15,20,${a})`, UPV = inkA(dk ? .18 : .13), DNV = dk ? 'rgba(247,141,177,.45)' : 'rgba(247,141,177,.35)'
     // One number of decimals for the whole axis, picked from the coin's price.
-    const p0 = coin.priceUsd > 0 ? coin.priceUsd : 1, dp = p0 >= 1 ? 2 : Math.min(14, Math.floor(-Math.log10(p0)) + 3)
+    const p0 = +coin.price * M > 0 ? +coin.price * M : 1, dp = p0 >= 1 ? 2 : Math.min(14, Math.floor(-Math.log10(p0)) + 3)
     const ch = createChart(el, {
       autoSize: true,
       layout: { background: { type: ColorType.Solid, color: 'transparent' }, textColor: mn ? '#7d879e' : dk ? '#8f7f87' : '#9a8a92', fontFamily: 'Funnel Sans Variable', fontSize: 11, attributionLogo: false },
@@ -84,7 +102,8 @@ function Chart({ coin }: { coin: Coin }) {
       handleScale: { axisPressedMouseMove: { time: true, price: false } },
     })
     // One ink line over a pink wash, like the brand's glass.
-    const ser = ch.addAreaSeries({ lineColor: INK, lineWidth: 2, topColor: dk ? 'rgba(247,141,177,.32)' : 'rgba(247,141,177,.42)', bottomColor: 'rgba(247,141,177,0)', crosshairMarkerRadius: 4.5, crosshairMarkerBorderColor: mn ? '#0c1120' : dk ? '#1c1217' : '#fff', crosshairMarkerBackgroundColor: INK, lineType: LineType.Simple, priceLineColor: '#f27aa3', priceLineStyle: LineStyle.Dotted, priceFormat: { type: 'custom', formatter: (n: number) => n.toFixed(dp), minMove: 1e-14 } })
+    const ser = ch.addAreaSeries({ lineColor: INK, lineWidth: 2, topColor: dk ? 'rgba(247,141,177,.32)' : 'rgba(247,141,177,.42)', bottomColor: 'rgba(247,141,177,0)', crosshairMarkerRadius: 4.5, crosshairMarkerBorderColor: mn ? '#0c1120' : dk ? '#1c1217' : '#fff', crosshairMarkerBackgroundColor: INK, lineType: LineType.Simple, priceLineColor: '#f27aa3', priceLineStyle: LineStyle.Dotted, priceFormat: { type: 'custom', formatter: (n: number) => (unit === 'mcap' ? num(n) : n.toFixed(dp)), minMove: unit === 'mcap' ? 0.01 : 1e-14 } })
+    sr.current = ser
     const vol = ch.addHistogramSeries({ priceScaleId: 'v', priceFormat: { type: 'volume' }, lastValueVisible: false, priceLineVisible: false })
     ch.priceScale('v').applyOptions({ scaleMargins: { top: .82, bottom: 0 } })
     const bars = new Map<number, Bar>()
@@ -93,9 +112,9 @@ function Chart({ coin }: { coin: Coin }) {
     // Each trade moves the line the moment it lands, between full reloads.
     const onFresh = (e: Event) => {
       const d = (e as CustomEvent<Fresh>).detail; if (d.coin !== coin.address.toLowerCase() || !bars.size) return
-      const k = coin.quote.usd, step = SECS[iv]
+      const k = M, step = SECS[iv]
       for (const t of [...d.trades].sort((a, b) => a.t - b.t)) {
-        const time = Math.floor(t.t / 1000 / step) * step, p = +t.price * k, v = (Number(t.quoteAmount) / 1e18) * k, lastT = last.current ? Math.max(...bars.keys()) : 0
+        const time = Math.floor(t.t / 1000 / step) * step, p = +t.price * k, v = (Number(t.quoteAmount) / 1e18) * VK, lastT = last.current ? Math.max(...bars.keys()) : 0
         if (!p || time < lastT) continue
         const b = bars.get(time) ?? { o: last.current?.c ?? p, h: p, l: p, c: p, v: 0 }
         b.h = Math.max(b.h, p); b.l = Math.min(b.l, p); b.c = p; b.v += v; bars.set(time, b); last.current = b
@@ -106,8 +125,8 @@ function Chart({ coin }: { coin: Coin }) {
     bus.addEventListener('fresh', onFresh)
     const load = async (fit: boolean) => {
       try {
-        const c = await store.candles(coin.address, iv); if (!live) return; const k = coin.quote.usd
-        const rows = c.map(x => ({ time: Math.floor(x.t / 1000), o: +x.open * k, h: +x.high * k, l: +x.low * k, c: +x.close * k, v: (Number((x as { volumeQuote?: string }).volumeQuote ?? 0) / 1e18) * k })) // volume comes in HYPE's smallest unit
+        const c = await store.candles(coin.address, iv); if (!live) return; const k = M
+        const rows = c.map(x => ({ time: Math.floor(x.t / 1000), o: +x.open * k, h: +x.high * k, l: +x.low * k, c: +x.close * k, v: (Number((x as { volumeQuote?: string }).volumeQuote ?? 0) / 1e18) * VK })) // volume comes in HYPE's smallest unit
         bars.clear(); for (const r of rows) bars.set(r.time, r)
         ser.setData(rows.map(r => ({ time: r.time as never, value: r.c })))
         vol.setData(rows.map(r => ({ time: r.time as never, value: r.v, color: r.c >= r.o ? UPV : DNV })))
@@ -116,29 +135,134 @@ function Chart({ coin }: { coin: Coin }) {
       } catch { if (live) setMsg('The chart is not loading. Retrying.') }
     }
     void load(true); const t = setInterval(() => void load(false), iv === '1m' ? 30_000 : 60_000)
-    return () => { live = false; clearInterval(t); bus.removeEventListener('fresh', onFresh); ch.remove() }
-  }, [coin.address, iv, mode])
+    return () => { live = false; clearInterval(t); bus.removeEventListener('fresh', onFresh); sr.current = null; ch.remove() }
+  }, [coin.address, iv, mode, unit, cur])
+  useEffect(() => { const f = (e: Event) => setIv((e as CustomEvent<string>).detail); bus.addEventListener('iv', f); return () => bus.removeEventListener('iv', f) }, [])
+  // Your average entry as a dotted pink line, worked out on this device only.
+  const entry = s.entry(coin.address), b = s.basis[coin.address.toLowerCase()]
+  useEffect(() => {
+    const ser = sr.current; if (!ser || entry == null) return
+    const sup = big(coin.supply) || 1, M = (cur === 'usd' ? coin.quote.usd : 1) * (unit === 'mcap' ? sup : 1)
+    const line = ser.createPriceLine({ price: entry * M, color: '#f27aa3', lineWidth: 1, lineStyle: LineStyle.Dashed, axisLabelVisible: true, title: 'Your entry' })
+    return () => { try { ser.removePriceLine(line) } catch { /* chart already gone */ } }
+  }, [entry, coin.address, iv, mode, unit, cur])
+  const show = (v: number) => (unit === 'mcap' ? (cur === 'usd' ? usd(v) : `${num(v)} HYPE`) : cur === 'usd' ? price(v) : `${price(v).slice(1)} HYPE`)
+  const vol = (v: number) => (cur === 'usd' ? usd(v) : `${num(v)} HYPE`)
+  const pick = (p: Partial<typeof pref>) => { const n = { ...pref, ...p }; setPref(n); chartPref.set(n) }
+  const held = b && b.qty > 0n ? Number(b.qty) / 1e18 : 0, pnlH = entry != null && held ? held * (+coin.price - entry) : 0, pnlPct = entry ? (+coin.price / entry - 1) * 100 : 0
   return <div className="chart">
     <div className="chart-top">
       <div className="seg ivs" role="group" aria-label="Candle size">{IVS.map(x => <button key={x} aria-pressed={x === iv} onClick={() => setIv(x)}>{x}</button>)}</div>
-      {leg && <p className="ohlc"><span>Price <b>{price(leg.c)}</b></span>{first.current ? <span>This view <b className={leg.c >= first.current ? 'upc' : 'down'}>{leg.c >= first.current ? '+' : ''}{(((leg.c - first.current) / first.current) * 100).toFixed(2)}%</b></span> : null}<span>High <b>{price(leg.h)}</b></span><span>Low <b>{price(leg.l)}</b></span>{leg.v > 0 && <span>Vol <b>{usd(leg.v)}</b></span>}</p>}
+      {leg && <p className="ohlc"><span>{unit === 'mcap' ? 'Mcap' : 'Price'} <b>{show(leg.c)}</b></span>{first.current ? <span>This view <b className={leg.c >= first.current ? 'upc' : 'down'}>{leg.c >= first.current ? '+' : ''}{(((leg.c - first.current) / first.current) * 100).toFixed(2)}%</b></span> : null}<span>High <b>{show(leg.h)}</b></span><span>Low <b>{show(leg.l)}</b></span>{leg.v > 0 && <span>Vol <b>{vol(leg.v)}</b></span>}</p>}
+      <div className="views"><div className="seg ivs" role="group" aria-label="Show">{(['price', 'mcap'] as Unit[]).map(x => <button key={x} aria-pressed={unit === x} onClick={() => pick({ unit: x })}>{x === 'price' ? 'Price' : 'Mcap'}</button>)}</div>
+        <div className="seg ivs" role="group" aria-label="In">{(['usd', 'hype'] as Cur[]).map(x => <button key={x} aria-pressed={cur === x} onClick={() => pick({ cur: x })}>{x === 'usd' ? 'USD' : 'HYPE'}</button>)}</div></div>
+      {held > 0 && entry != null && <p className={`pnl money ${pnlH >= 0 ? 'up' : 'down'}`} title="Worked out on this device. Nobody else sees it.">Your P&L <b>{pnlH >= 0 ? '+' : '−'}{cur === 'usd' ? fiat(Math.abs(pnlH) * coin.quote.usd) : `${num(Math.abs(pnlH))} HYPE`}</b> <i>{pnlPct >= 0 ? '+' : ''}{pnlPct.toFixed(1)}%</i></p>}
       <a className="credit" href="https://www.tradingview.com/" target="_blank" rel="noreferrer">Chart by TradingView</a>
     </div>
     <div className="plot-wrap"><Wordmark className="mark" aria-hidden="true" /><div className="plot" ref={box} /></div>{msg && <p className="note over">{msg}</p>}
   </div>
 }
 
+/** Star a coin, or set an alert on its price or market cap. Both stay on this device. */
+function HeadTools({ coin }: { coin: Coin }) {
+  const watch = useWatch(), on = watch.includes(coin.address.toLowerCase()), [open, setOpen] = useState(false), [unit, setUnit] = useState<'price' | 'mcap'>('mcap'), [val, setVal] = useState(''), [list, setList] = useState(alertsPref.get)
+  useEffect(() => { const f = () => setList(alertsPref.get()); bus.addEventListener('alerts', f); return () => bus.removeEventListener('alerts', f) }, [])
+  const now = unit === 'mcap' ? coin.marketCapUsd : coin.priceUsd, n = Number(val.replace(/[$,]/g, '').replace(/k$/i, 'e3').replace(/m$/i, 'e6')), mine = list.filter(x => same(x.coin, coin.address))
+  const add = async () => { if (!(n > 0)) return; try { if ('Notification' in window && Notification.permission === 'default') await Notification.requestPermission() } catch { /* not supported */ }
+    const nx = [...alertsPref.get(), { id: Date.now(), coin: coin.address.toLowerCase(), symbol: coin.symbol, unit, above: n > now, at: n }]; alertsPref.set(nx); bus.dispatchEvent(new Event('alerts')); setVal('') }
+  const drop = (id: number) => { alertsPref.set(alertsPref.get().filter(x => x.id !== id)); bus.dispatchEvent(new Event('alerts')) }
+  return <div className="htools">
+    <button className={on ? 'ht on' : 'ht'} aria-pressed={on} title={on ? 'Remove from watchlist' : 'Add to watchlist'} onClick={() => toggleWatch(coin.address)}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12 3.5 2.6 5.3 5.9.9-4.3 4.1 1 5.8-5.2-2.7-5.2 2.7 1-5.8-4.3-4.1 5.9-.9z" /></svg></button>
+    <button className={mine.length ? 'ht on' : 'ht'} aria-expanded={open} title="Alerts" onClick={() => setOpen(!open)}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 16V11a6 6 0 0 1 12 0v5l1.5 2h-15zM10 20.5a2 2 0 0 0 4 0" /></svg>{mine.length ? <i>{mine.length}</i> : null}</button>
+    {open && <div className="pop" role="dialog" aria-label={`Alerts for ${coin.symbol}`}>
+      <p className="pop-h">Tell me when {coin.symbol}'s<span className="seg mini-seg">{(['mcap', 'price'] as const).map(x => <button key={x} aria-pressed={unit === x} onClick={() => setUnit(x)}>{x === 'mcap' ? 'mcap' : 'price'}</button>)}</span></p>
+      <p className="pop-now">is now {unit === 'mcap' ? usd(now) : price(now)}. Reaches:</p>
+      <form onSubmit={e => { e.preventDefault(); void add() }}><input autoFocus value={val} onChange={e => setVal(e.target.value)} placeholder={unit === 'mcap' ? '500K' : '0.0001'} aria-label="Alert level in dollars" /><button className="go small" disabled={!(n > 0)}>Add alert</button></form>
+      {mine.length > 0 && <ul>{mine.map(x => <li key={x.id}><span>{x.above ? 'Above' : 'Below'} {x.unit === 'mcap' ? usd(x.at) : price(x.at)}</span><button className="quiet" onClick={() => drop(x.id)}>Remove</button></li>)}</ul>}
+      <p className="pop-foot">Alerts work while Sorien is open in a tab, and stay on this device.</p></div>}
+  </div>
+}
+
+/** Checks every alert against fresh prices and fires a browser notification once. */
+function useAlerts() {
+  const [msg, setMsg] = useState('')
+  useEffect(() => {
+    const f = async () => {
+      const list = alertsPref.get(); if (!list.length || document.hidden && !('Notification' in window)) return
+      const coins = await store.byAddress([...new Set(list.map(x => x.coin))]); const left: Alert[] = []
+      for (const a of list) { const c = coins.find(x => same(x.address, a.coin)); if (!c) { left.push(a); continue }
+        const v = a.unit === 'mcap' ? c.marketCapUsd : c.priceUsd, hit = a.above ? v >= a.at : v <= a.at
+        if (!hit) { left.push(a); continue }
+        const text = `${a.symbol} ${a.unit === 'mcap' ? 'market cap' : 'price'} is ${a.above ? 'above' : 'below'} ${a.unit === 'mcap' ? usd(a.at) : price(a.at)}`
+        try { if ('Notification' in window && Notification.permission === 'granted') new Notification('Sorien', { body: text, icon: '/apple-touch-icon.png' }) } catch { /* not supported */ }
+        setMsg(text) }
+      if (left.length !== list.length) { alertsPref.set(left); bus.dispatchEvent(new Event('alerts')) }
+    }
+    const t = setInterval(() => void f().catch(() => {}), 15_000); return () => clearInterval(t)
+  }, [])
+  return msg ? <p className="toast" role="status" onClick={() => setMsg('')}>{msg}</p> : null
+}
+
+/** How the price moved over 5 minutes, an hour, six hours and a day. */
+function Changes({ coin }: { coin: Coin }) {
+  const [ch, set] = useState<(number | null)[]>([null, null, null])
+  useEffect(() => {
+    let live = true
+    const f = () => store.candles(coin.address, '5m').then(c => {
+      if (!live || !c.length) return; const now = +c[c.length - 1].close
+      const back = (n: number) => { const x = c[c.length - 1 - n]; return x ? (now / +x.open - 1) * 100 : c.length ? (now / +c[0].open - 1) * 100 : null }
+      set([back(0), back(11), back(71)])
+    }).catch(() => {})
+    void f(); const t = setInterval(f, 30_000); return () => { live = false; clearInterval(t) }
+  }, [coin.address])
+  return <dl className="changes">{(['5m', '1h', '6h'] as const).map((l, i) => <div key={l}><dt>{l}</dt><dd><Chg v={ch[i]} /></dd></div>)}<div><dt>24h</dt><dd><Chg v={coin.change24hPct} /></dd></div></dl>
+}
+
+const age = (t?: number) => (t ? ago(t) : '')
+/** Three live columns: what just launched, what is about to graduate, and what just did. */
+function Pulse({ open }: { open: (c: Coin) => void }) {
+  const s = useStore(), [cols, setCols] = useState<Coin[][]>([[], [], []]), [quick] = useState(quickPref.get), qa = useAction()
+  useEffect(() => {
+    let live = true
+    const f = async () => {
+      if (document.hidden) return
+      try {
+        const [a, b, c] = await Promise.all([store.list('new', 30), store.list('progress', 60), store.list('graduated', 30)])
+        if (live) setCols([a.filter(x => x.graduation?.stage !== 'graduated'), b.filter(x => x.graduation?.stage !== 'graduated' && (x.graduation?.progressBps ?? 0) >= 3000).slice(0, 30), c.filter(x => x.graduation?.stage === 'graduated')])
+      } catch { /* the next tick tries again */ }
+    }
+    void f(); const t = setInterval(f, 5000); return () => { live = false; clearInterval(t) }
+  }, [])
+  const card = (c: Coin) => { const g = c.graduation, pct = g?.stage === 'graduated' ? 100 : (g?.progressBps ?? 0) / 100
+    return <li key={c.address}><button className="pc" onClick={() => open(c)}>
+      <Pic c={c} /><span className="pn"><b>{c.symbol}</b><small>{c.name}</small></span><span className="pa">{age(c.launchedAt)}</span>
+      <span className="pm"><span>Mcap <b>{usd(c.marketCapUsd)}</b></span><span>Vol 1h <b>{usd(c.volume1hUsd ?? 0)}</b></span><span>Holders <b>{c.holders}</b></span></span>
+      <span className="pg" aria-label={`${Math.round(pct)}% to graduation`}><i style={{ width: `${pct}%` }} /></span></button>
+      {s.seed && <button className="qb pq" disabled={!!s.step || !toWei(quick)} aria-label={`Quick buy ${c.symbol}`} onClick={() => { void qa.go(() => store.trade(c, true, toWei(quick), 10), `Bought ${c.symbol} with ${quick} HYPE.`) }}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M13 3 5 14h6l-1 7 8-11h-6l1-7Z" /></svg>{quick}</button>}</li> }
+  return <section className="pulse" aria-label="Pulse">{qa.say}
+    {(['Just launched', 'About to graduate', 'Just graduated'] as const).map((h, i) => <div key={h} className="pcol"><h4>{h}<small><i className="dot" />live</small></h4>
+      {cols[i].length ? <ul>{cols[i].map(card)}</ul> : <p className="empty">Watching for coins</p>}</div>)}
+  </section>
+}
+
 function Trade({ coin }: { coin: Coin }) {
   const s = useStore(), [buy, setBuy] = useState(true), [v, setV] = useState(''), [slip, setSlip] = useState(5), [out, setOut] = useState<bigint | null>(null), [qe, setQe] = useState(''), a = useAction()
   const hype = s.balance(HYPE), held = s.balance(coin.address), raw = toWei(v), wei = buy ? raw : raw > held ? held : raw
+  const [presets, setPresets] = useState(presetsPref.get), [editing, setEditing] = useState(false)
+  // Sell initials: enough coins, at today's price, to get back what you paid. Null when that is all of it, or more.
+  const bs = s.basis[coin.address.toLowerCase()], px = +coin.price, initials = bs && bs.qty > 0n && px > 0 ? (() => { const n = BigInt(Math.ceil(Number(bs.cost) / px)); return n > 0n && n < held ? n : null })() : null
   useEffect(() => { setV(''); a.clear() }, [coin.address, buy])
+  const inp = useRef<HTMLInputElement>(null)
+  useEffect(() => { const f = (e: Event) => { setBuy((e as CustomEvent<boolean>).detail); setTimeout(() => inp.current?.focus(), 0) }; bus.addEventListener('side', f); return () => bus.removeEventListener('side', f) }, [])
   useEffect(() => { setOut(null); setQe(''); if (!wei || !s.chain) return; let live = true; const t = setTimeout(() => store.quote(coin.address, buy, wei).then(q => live && setOut(q)).catch(() => live && setQe('Montra could not price this trade')), 250); return () => { live = false; clearTimeout(t) } }, [v, buy, coin.address, s.info?.exposure])
   const fees = s.info ? (buy ? s.fee(wei) : 0n) + s.info.fees.trade : 0n
   const short_ = buy ? wei + (s.info?.fees.trade ?? 0n) > hype : wei > held || wei === 0n
   return <div className="trade card">
     <div className="seg big" role="group" aria-label="Side"><button aria-pressed={buy} onClick={() => setBuy(true)}>Buy</button><button aria-pressed={!buy} onClick={() => setBuy(false)}>Sell</button></div>
-    <label className="field"><span>{buy ? 'You pay' : 'You sell'}</span><span className="in"><input inputMode="decimal" placeholder="0" value={v} onChange={e => setV(e.target.value)} /><b>{buy ? 'HYPE' : coin.symbol}</b></span></label>
-    <div className="chips">{buy ? ['0.05', '0.1', '0.25', '0.5'].map(x => <button key={x} onClick={() => setV(x)}>{x}</button>) : [25, 50, 75, 100].map(p => <button key={p} disabled={!held} onClick={() => setV(formatEther((held * BigInt(p)) / 100n))}>{p}%</button>)}</div>
+    <label className="field"><span>{buy ? 'You pay' : 'You sell'}</span><span className="in"><input ref={inp} inputMode="decimal" placeholder="0" value={v} onChange={e => setV(e.target.value)} /><b>{buy ? 'HYPE' : coin.symbol}</b></span></label>
+    <div className="chips">{buy ? (editing ? presets.map((x, i) => <input key={i} className="preset" inputMode="decimal" aria-label={`Preset ${i + 1}`} value={x} onChange={e => { const n = [...presets]; n[i] = e.target.value; setPresets(n) }} />) : presets.map((x, i) => <button key={i} onClick={() => setV(x)}>{x}</button>))
+      : [25, 50, 100].map(p => <button key={p} disabled={!held} onClick={() => setV(formatEther((held * BigInt(p)) / 100n))}>{p}%</button>).concat(<button key="init" disabled={!initials} title="Sell just enough to get back what you put in. The rest rides." onClick={() => initials && setV(formatEther(initials))}>Initials</button>)}</div>
+    {buy && <button className="quiet edit" onClick={() => { if (editing) { const n = presets.map(x => (toWei(x) > 0n ? x.trim() : '')).map((x, i) => x || presetsPref.get()[i]); setPresets(n); presetsPref.set(n) } setEditing(!editing) }}>{editing ? 'Save amounts' : 'Edit amounts'}</button>}
     <dl><div><dt>You get about</dt><dd className="money">{qe || (out == null ? (wei ? '…' : '0') : `${amt(out)} ${buy ? coin.symbol : 'HYPE'}`)}</dd></div><div><dt>{buy && (s.info?.feeBps ?? 0n) > 0n ? 'Fees, including network' : buy ? 'Network fee' : 'Network fee, already taken off'}</dt><dd>{num(Number(formatEther(fees)))} HYPE</dd></div>
       <div><dt>Slippage</dt><dd className="seg">{[2, 5, 15].map(x => <button key={x} aria-pressed={x === slip} onClick={() => setSlip(x)}>{x}%</button>)}</dd></div></dl>
     <button className="go" disabled={!!s.step || !wei || short_ || !out || s.info?.paused} onClick={() => a.go(() => store.trade(coin, buy, wei, slip), buy ? `Bought ${coin.symbol}. It is in your shielded balance.` : `Sold ${coin.symbol}. The HYPE is in your shielded balance.`)}>{s.step || (wei && short_ ? (buy ? 'Not enough HYPE' : `No ${coin.symbol} to sell`) : `${buy ? 'Buy' : 'Sell'} ${coin.symbol}`)}</button>
@@ -162,6 +286,7 @@ function Wallet({ go }: { go: (t: (typeof TABS)[number]) => void }) {
       <div className="w-legend"><span><i className="a" />HYPE {Math.round(split * 100)}%</span><span><i className="b" />Coins {Math.round((1 - split) * 100)}%</span></div>
       <ul className="w-coins">{rows.slice(0, 4).map(r => <li key={r.t}><button onClick={() => { if (r.c) { store.coin = r.c; store.bump() } }}>{r.c ? <Pic c={r.c} /> : <span className="pic">?</span>}<b>{r.c?.symbol ?? short(r.t)}</b><span className="money">{amt(r.b)}</span><em className="money">{usd(r.v)}</em></button></li>)}</ul></>}
     {leaving > 0 && <button className="w-ferry" onClick={() => go('Withdraw')}><span className="dot" />{num(leaving)} HYPE waiting for the next ferry</button>}
+    {s.info && <p className="w-vault"><span>Vault</span><span className="money">{amt(s.info.exposure)} of {amt(s.info.cap)} HYPE</span></p>}
     <div className="two"><button onClick={() => go('Deposit')}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M6 13l6 6 6-6" /></svg>Deposit</button><button onClick={() => go('Withdraw')}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V5M6 11l6-6 6 6" /></svg>Withdraw</button></div>
   </div>
 }
@@ -174,10 +299,9 @@ function Holdings({ notes, title }: { notes?: typeof store.notes; title?: string
 }
 
 const ago = (t: number) => { const s = Math.max(0, Math.round((Date.now() - t) / 1000)); return s < 60 ? `${s}s` : s < 3600 ? `${Math.floor(s / 60)}m` : s < 86400 ? `${Math.floor(s / 3600)}h` : `${Math.floor(s / 86400)}d` }
-const big = (w?: string) => (w ? Number(BigInt(w) / 10n ** 12n) / 1e6 : 0)
 /** The technical column: market numbers, who holds it, and every trade as it lands. */
 function Market({ coin }: { coin: Coin }) {
-  const s = useStore(), [trades, setTrades] = useState<Trade[] | null>(null), [holders, setHolders] = useState<Holder[] | null>(null), seen = useRef(new Set<number>()), [, tick] = useState(0)
+  const s = useStore(), [trades, setTrades] = useState<Trade[] | null>(null), [holders, setHolders] = useState<Holder[] | null>(null), seen = useRef(new Set<number>()), [, tick] = useState(0), [win, setWin] = useState<'5m' | '1h' | 'all'>('1h'), [only, setOnly] = useState<'all' | 'big' | 'dev'>('all'), [launches, setLaunches] = useState<number | null>(null)
   useEffect(() => {
     let live = true; seen.current = new Set(); setTrades(null); setHolders(null)
     let known: Set<number> | null = null
@@ -190,11 +314,20 @@ function Market({ coin }: { coin: Coin }) {
       }
     }).catch(() => live && setTrades(t => t ?? []))
     const t2 = () => store.holders(coin.address).then(x => { if (live) setHolders(x) }).catch(() => live && setHolders(h => h ?? []))
+    setLaunches(null); if (coin.creator) store.launches(coin.creator).then(n => live && setLaunches(n)).catch(() => {})
     void t1(); void t2(); const a = setInterval(t1, 2000), b = setInterval(t2, 30000), c = setInterval(() => tick(x => x + 1), 1000)
     return () => { live = false; clearInterval(a); clearInterval(b); clearInterval(c) }
   }, [coin.address])
   const k = coin.quote.usd, supply = big(coin.supply), burned = big(coin.burned), stage = coin.graduation, top = (holders ?? []).reduce((a, h) => a + h.pct, 0)
-  const buys = (trades ?? []).filter(t => t.isBuy).length, flow = trades?.length ? buys / trades.length : .5, vault = s.vaultAddrs
+  const vault = s.vaultAddrs, dev = coin.creator?.toLowerCase(), isDev = (t: Trade) => !!dev && t.sender.toLowerCase() === dev
+  const usdOf = (t: Trade) => big(t.quoteAmount) * k
+  const span = { '5m': 300_000, '1h': 3_600_000, all: Infinity }[win], inWin = (trades ?? []).filter(t => Date.now() - t.t <= span)
+  const bv = inWin.filter(t => t.isBuy).reduce((a, t) => a + usdOf(t), 0), sv = inWin.filter(t => !t.isBuy).reduce((a, t) => a + usdOf(t), 0), flow = bv + sv ? bv / (bv + sv) : .5
+  const covers = !trades?.length || win === 'all' || trades.length < 100 || Date.now() - trades[trades.length - 1].t >= span
+  // A trade counts as big when it is in the top tenth of recent sizes, and at least $50.
+  const sizes = (trades ?? []).map(usdOf).sort((a, b) => b - a), bigAt = Math.max(50, sizes[Math.floor(sizes.length / 10)] ?? 50)
+  const devHold = holders?.find(h => h.isCreator), devSells = (trades ?? []).filter(t => isDev(t) && !t.isBuy), devSold = devSells.reduce((a, t) => a + usdOf(t), 0)
+  const shown = (trades ?? []).filter(t => only === 'all' || (only === 'big' ? usdOf(t) >= bigAt : isDev(t)))
   const fresh = (id: number) => { const n = !seen.current.has(id); seen.current.add(id); return n }
   return <section className="market" aria-label="Market">
     <div className="blk"><h4>Market</h4><dl className="kv">
@@ -205,23 +338,24 @@ function Market({ coin }: { coin: Coin }) {
       <div><dt>Age</dt><dd>{coin.launchedAt ? ago(coin.launchedAt) : '…'}</dd></div><div><dt>Contract</dt><dd><Copy text={coin.address}>{short(coin.address)}</Copy></dd></div>
     </dl>
     {stage && <div className="stage-bar"><p><span>{stage.stage === 'graduated' ? 'Graduated' : 'Bonding curve'}</span><b>{(stage.progressBps / 100).toFixed(0)}%</b></p><i><em style={{ width: `${stage.progressBps / 100}%` }} /></i></div>}</div>
-    <div className="blk"><h4>Order flow<small>last {trades?.length ?? 0} trades</small></h4><div className="flow"><i style={{ width: `${flow * 100}%` }} /></div><p className="flow-l"><span>{buys} buys</span><span>{(trades?.length ?? 0) - buys} sells</span></p></div>
+    <div className="blk"><h4>Safety<small>facts, not advice</small></h4><dl className="kv safe">
+      <div><dt>Dev holds</dt><dd>{holders ? devHold ? `${devHold.pct.toFixed(2)}%` : holders.length ? `under ${holders[holders.length - 1].pct.toFixed(2)}%` : '…' : '…'}</dd></div>
+      <div><dt>Dev sold</dt><dd className={devSold > 0 ? 'warn' : ''}>{trades ? devSold > 0 ? `${usd(devSold)} in ${devSells.length}` : 'None seen' : '…'}</dd></div>
+      <div><dt>Top 10 own</dt><dd className={top > 50 ? 'warn' : ''}>{holders?.length ? `${top.toFixed(1)}%` : '…'}</dd></div>
+      <div><dt>Liquidity</dt><dd className={coin.liquiditySealed ? '' : 'warn'}>{coin.liquiditySealed == null ? '…' : coin.liquiditySealed ? 'Locked' : 'Not locked'}</dd></div>
+      <div><dt>Creator's coins</dt><dd className={launches != null && launches > 5 ? 'warn' : ''}>{launches ?? '…'}</dd></div>
+      <div><dt>Creator</dt><dd>{coin.creator ? <Copy text={coin.creator}>{short(coin.creator)}</Copy> : '…'}</dd></div>
+    </dl></div>
+    <div className="blk"><h4>Buys and sells<span className="seg mini-seg" role="group" aria-label="Window">{(['5m', '1h', 'all'] as const).map(x => <button key={x} aria-pressed={win === x} onClick={() => setWin(x)}>{x === 'all' ? 'All' : x}</button>)}</span></h4>
+      <div className="flow"><i style={{ width: `${flow * 100}%` }} /></div><p className="flow-l"><span>{usd(bv)} bought</span><span>{usd(sv)} sold</span></p>
+      {!covers && <p className="empty">Only the last 100 trades are counted, which is less than this window.</p>}</div>
     <div className="blk"><h4>Top holders<small>{holders?.length ? `top ${holders.length} own ${top.toFixed(1)}%` : ''}</small></h4>
       {holders?.length ? <><div className="hbar">{holders.map(h => <i key={h.address} style={{ flexGrow: h.pct }} title={`${h.pct.toFixed(2)}%`} />)}<b style={{ flexGrow: Math.max(0, 100 - top) }} /></div>
         <ul className="hl">{holders.slice(0, 5).map((h, i) => <li key={h.address}><span>{i + 1}</span><code>{short(h.address)}</code>{h.isCreator && <em>dev</em>}<b>{h.pct.toFixed(2)}%</b></li>)}</ul></> : <p className="empty">{holders ? 'No holder data.' : 'Loading'}</p>}</div>
-    <div className="blk tape"><h4>Trades<small><i className="dot" />live</small></h4>
-      {trades?.length ? <ul>{trades.slice(0, 24).map(t => { const ours = vault.includes(t.sender.toLowerCase()); return <li key={t.id} className={fresh(t.id) && seen.current.size > trades.length ? 'new' : ''}>
-        <span className={t.isBuy ? 'buy' : 'sell'}>{t.isBuy ? 'Buy' : 'Sell'}</span><b>{usd(big(t.quoteAmount) * k)}</b><code>{ours ? <em>Sorien</em> : short(t.sender)}</code><time>{ago(t.t)}</time></li> })}</ul> : <p className="empty">{trades ? 'No trades yet.' : 'Loading'}</p>}</div>
+    <div className="blk tape"><h4>Trades<span className="seg mini-seg" role="group" aria-label="Show trades">{(['all', 'big', 'dev'] as const).map(x => <button key={x} aria-pressed={only === x} onClick={() => setOnly(x)}>{x === 'all' ? 'All' : x === 'big' ? 'Big' : 'Dev'}</button>)}</span></h4>
+      {shown.length ? <ul>{shown.slice(0, 30).map(t => { const ours = vault.includes(t.sender.toLowerCase()), d = isDev(t), w = usdOf(t) >= bigAt; return <li key={t.id} className={[fresh(t.id) && seen.current.size > (trades?.length ?? 0) ? 'new' : '', w ? 'whale' : ''].join(' ')}>
+        <span className={t.isBuy ? 'buy' : 'sell'}>{t.isBuy ? 'Buy' : 'Sell'}</span><b>{usd(usdOf(t))}</b><code>{ours ? <em>Sorien</em> : d ? <em className="dev">Dev</em> : short(t.sender)}</code><time>{ago(t.t)}</time></li> })}</ul> : <p className="empty">{trades ? only === 'dev' ? 'No dev trades in the last 100.' : only === 'big' ? 'No big trades lately.' : 'No trades yet.' : 'Loading'}</p>}</div>
   </section>
-}
-
-function Vault() {
-  const s = useStore(), [, tick] = useState(0); useEffect(() => { const t = setInterval(() => tick(x => x + 1), 1000); return () => clearInterval(t) }, [])
-  if (!s.info) return null
-  const fill = s.info.cap ? Number((s.info.exposure * 10000n) / s.info.cap) / 100 : 0, left = Math.max(0, s.info.nextFerry - Date.now())
-  return <div className="card vault"><h4>The vault<small>shared by everyone</small></h4>
-    <div className="meter"><i style={{ width: `${Math.min(100, fill)}%` }} /></div>
-    <dl className="kv"><div><dt>Inside</dt><dd>{amt(s.info.exposure)} HYPE</dd></div><div><dt>Limit</dt><dd>{amt(s.info.cap)} HYPE</dd></div><div><dt>Next ferry</dt><dd>{Math.floor(left / 60000)}:{String(Math.floor(left / 1000) % 60).padStart(2, '0')}</dd></div>{s.info.feeBps > 0n && <div><dt>Fee</dt><dd>{Number(s.info.feeBps) / 100}%</dd></div>}</dl></div>
 }
 
 function Positions({ go }: { go: (t: (typeof TABS)[number]) => void }) {
@@ -331,23 +465,38 @@ let tab: (t: (typeof TABS)[number]) => void = () => {}
 void store.start()
 export default Terminal
 function Terminal() {
-  const s = useStore(), [t, setT] = useState<(typeof TABS)[number]>('Trade'), [list, setList] = useState(false); tab = setT
-  const c = s.coin, mode = useMode()
+  const s = useStore(), [t, setT] = useState<(typeof TABS)[number]>('Trade'), [list, setList] = useState(false), [view, setView] = useState<'terminal' | 'pulse'>('terminal'); tab = setT
+  const c = s.coin, mode = useMode(), toast = useAlerts()
+  useEffect(() => {
+    const k = (e: KeyboardEvent) => {
+      const typing = (e.target as HTMLElement)?.closest('input,textarea,select,[contenteditable]')
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); setView('terminal'); setTimeout(() => (document.querySelector('.coins input[type=search]') as HTMLInputElement | null)?.focus(), 0); return }
+      if (e.key === 'Escape') { (document.activeElement as HTMLElement | null)?.blur(); return }
+      if (typing || e.metaKey || e.ctrlKey || e.altKey) return
+      if (e.key === '/') { e.preventDefault(); setView('terminal'); setTimeout(() => (document.querySelector('.coins input[type=search]') as HTMLInputElement | null)?.focus(), 0) }
+      else if (e.key === 'b' || e.key === 's') { if (!s.seed) return; e.preventDefault(); setView('terminal'); setT('Trade'); bus.dispatchEvent(new CustomEvent('side', { detail: e.key === 'b' })) }
+      else if (e.key === 'p') setView(v => (v === 'pulse' ? 'terminal' : 'pulse'))
+      else if (/^[1-6]$/.test(e.key)) bus.dispatchEvent(new CustomEvent('iv', { detail: IVS[+e.key - 1] }))
+    }
+    addEventListener('keydown', k); return () => removeEventListener('keydown', k)
+  }, [s.seed])
   useEffect(() => { theme.apply(mode); return () => theme.apply('light') }, [mode])
   return <div className="app">
     <header><a className="brand" href="#home" aria-label="Sorien home"><Seal s={32} /><Wordmark h={17} /></a>
+      <div className="seg views top" role="group" aria-label="View">{(['terminal', 'pulse'] as const).map(v => <button key={v} aria-pressed={view === v} onClick={() => setView(v)}>{v === 'terminal' ? 'Terminal' : 'Pulse'}</button>)}</div>
       <nav aria-label="Sections">{s.seed && TABS.map(x => <button key={x} aria-current={x === t ? 'page' : undefined} onClick={() => setT(x)}>{x}</button>)}</nav>
       <div className="modes" role="group" aria-label="Appearance">{MODES.map(m => <button key={m} aria-pressed={mode === m} aria-label={`${m[0].toUpperCase()}${m.slice(1)} mode`} title={`${m[0].toUpperCase()}${m.slice(1)}`} onClick={() => theme.set(m)}><svg viewBox="0 0 24 24" aria-hidden="true">{ICON[m]}</svg></button>)}</div>
     </header>
-    {s.syncError && <p className="note bad banner">{s.syncError}</p>}
-    <main className={list ? 'listing' : ''}>
+    {s.syncError && <p className="note bad banner">{s.syncError}</p>}{toast}
+    <main className={view === 'pulse' ? 'pulsing' : list ? 'listing' : ''}>
+      {view === 'pulse' ? <Pulse open={x => { store.coin = x; store.bump(); setView('terminal'); setT('Trade') }} /> : <>
       <Coins pick={() => { setList(false); setT('Trade') }} />
       <section className="mid">{c ? <>
         <div className="head"><button className="coin" onClick={() => setList(!list)}><Pic c={c} /><span><b>{c.symbol}</b><small>{c.name}</small></span><em>Change</em></button>
-          <p className="px"><b key={c.priceUsd} className="tick">{price(c.priceUsd)}</b><Chg v={c.change24hPct} /></p>
+          <p className="px"><b key={c.priceUsd} className="tick">{price(c.priceUsd)}</b></p><Changes coin={c} /><HeadTools coin={c} />
 </div>
         <Chart coin={c} /><Positions go={setT} /></> : <p className="note">{s.coinsError || 'Loading coins'}</p>}</section>
-      {c && <Market coin={c} />}
-      <section className="side">{!s.seed ? <Start /> : t === 'Trade' ? <>{c && <Trade coin={c} />}<Wallet go={setT} /><Vault /></> : t === 'Deposit' ? <Deposit /> : t === 'Withdraw' ? <Withdraw /> : t === 'Agent' ? <Agent /> : <Account />}</section>
+      {c && <Market coin={c} />}</>}
+      <section className="side">{!s.seed ? <Start /> : t === 'Trade' ? <>{c && <Trade coin={c} />}<Wallet go={setT} /></> : t === 'Deposit' ? <Deposit /> : t === 'Withdraw' ? <Withdraw /> : t === 'Agent' ? <Agent /> : <Account />}</section>
     </main></div>
 }

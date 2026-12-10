@@ -5,13 +5,15 @@ import { Chain, balances, gateAbi, type Contracts } from './zk/chain'
 import { HYPE, complete, depositBlinding, depositPartial, deriveAccount, encryptNote, nullifierOf, parseAddress, partialOf, toAddress, type Note, type Signer, type View } from './zk/core'
 import { pickNotes, prove, type Action, type Prover } from './zk/prove'
 
-export type Coin = { volume1hUsd?: number; traders1h?: number; swaps?: number; supply?: string; burned?: string; launchedAt?: number; graduation?: { stage: string; progressBps: number }; address: Hex; name: string; symbol: string; imageUrl: string | null; priceUsd: number; price: string; marketCapUsd: number; volume24hUsd: number; change24hPct: number | null; holders: number; quote: { native: boolean; usd: number } }
+export type Coin = { creator?: string; liquiditySealed?: boolean; volume1hUsd?: number; traders1h?: number; swaps?: number; supply?: string; burned?: string; launchedAt?: number; graduation?: { stage: string; progressBps: number }; address: Hex; name: string; symbol: string; imageUrl: string | null; priceUsd: number; price: string; marketCapUsd: number; volume24hUsd: number; change24hPct: number | null; holders: number; quote: { native: boolean; usd: number } }
 export type Trade = { id: number; t: number; txHash: string; sender: string; isBuy: boolean; quoteAmount: string; tokenAmount: string; price: string }
 export type Holder = { address: string; balance: string; pct: number; isCreator: boolean }
 export type Candle = { t: number; open: string; high: string; low: string; close: string }
 type Config = { chainId: number; rpc: string; api: string; relayer: string | null; contracts: Contracts | null }
 export type Info = { relayer: Hex; fees: { trade: bigint; enter: bigint; ride: bigint }; nextFerry: number; waiting: Record<string, number>; cap: bigint; exposure: bigint; feeBps: bigint; minRiders: bigint; ferries: bigint; paused: boolean; flowRoom?: bigint }
 export type Ticket = { id: string; size: string; to: Hex; nullifiers: string[]; state: 'waiting' | 'left' | 'gone' }
+/** What a coin cost you, kept only on this device. cost and qty are in wei; realized is HYPE made or lost on sells. */
+export type Basis = { cost: bigint; qty: bigint; realized: bigint }
 export type Rules = { coin: Hex; symbol: string; dip: number; spend: string; times: number; profit: number; stop: number; ref: number; bought: number; entries: number[]; on: boolean }
 export type Sort = 'trending' | 'volume' | 'new' | 'gainers' | 'losers' | 'mcap'
 export const SIZES = ['0.1', '0.5', '1']
@@ -48,6 +50,7 @@ class Store {
   seed: Hex | null = session.get()
   hasPasskey = (() => { try { return localStorage.getItem('sorien.passkey') === '1' } catch { return false } })()
   notes: Note[] = []; pocket: Note[] = []
+  basis: Record<string, Basis> = disk.get('basis', {})
   tickets: Ticket[] = disk.get('tickets', []); rules: Rules | null = disk.get('rules', null)
   log: { at: number; text: string }[] = disk.get('log', [])
   step = ''; synced = false; syncError = ''; boxIndex = disk.get('box', 0); v = 0
@@ -64,13 +67,13 @@ class Store {
     setInterval(() => { if (!document.hidden) void this.loadCoins() }, 10_000); setInterval(() => void this.refresh(), 8_000); setInterval(() => void this.agent(), 12_000)
   }
   sort: Sort = 'trending'; page = 1; pages = 1; more = false; private head = 0
-  private list(j: unknown) { return ((Array.isArray(j) ? j : (j as { tokens?: Coin[] }).tokens ?? Object.values(j as object).find(Array.isArray) ?? []) as Coin[]).filter(c => c.quote?.native && isAddress(c.address, { strict: false })) }
+  private listOf(j: unknown) { return ((Array.isArray(j) ? j : (j as { tokens?: Coin[] }).tokens ?? Object.values(j as object).find(Array.isArray) ?? []) as Coin[]).filter(c => c.quote?.native && isAddress(c.address, { strict: false })) }
   /** Every Montra coin paired with HYPE, a page of 100 at a time, in the order you picked. */
   async loadCoins(search?: string) {
     try {
       const q = search ? `search=${encodeURIComponent(search)}&` : ''
       const r = await fetch(`${this.cfg.api}/api/tokens?${q}sort=${search ? 'volume' : this.sort}&limit=100`); if (!r.ok) throw new Error()
-      const j = await r.json(), native = this.list(j)
+      const j = await r.json(), native = this.listOf(j)
       this.coinsError = ''
       if (search) return native
       // Keep whatever pages were already scrolled in; the first page is the one that moves.
@@ -85,13 +88,20 @@ class Store {
     if (this.paging || !this.more) return; this.paging = true
     try {
       const r = await fetch(`${this.cfg.api}/api/tokens?sort=${this.sort}&limit=100&page=${this.page + 1}`); if (!r.ok) throw new Error()
-      const j = await r.json(), add = this.list(j).filter(c => !this.coins.some(x => same(x.address, c.address)))
+      const j = await r.json(), add = this.listOf(j).filter(c => !this.coins.some(x => same(x.address, c.address)))
       this.page++; this.pages = Number((j as { pages?: number }).pages ?? this.pages); this.more = this.page < this.pages; this.coins = [...this.coins, ...add]
     } catch { /* the next scroll tries again */ } finally { this.paging = false; this.bump() }
   }
+  /** One page of coins paired with HYPE, in any of Montra's orders, without touching the main list. */
+  async list(sort: Sort | 'progress' | 'graduated', limit = 40) { const r = await fetch(`${this.cfg.api}/api/tokens?sort=${sort}&limit=${limit}`); if (!r.ok) throw new Error(); return this.list_(await r.json()) }
+  private list_(j: unknown) { return this.listOf(j) }
+  /** How many coins this creator has launched on Montra. */
+  async launches(creator: string) { const r = await fetch(`${this.cfg.api}/api/tokens?creator=${creator.toLowerCase()}&limit=100`); if (!r.ok) throw new Error(); const j = await r.json(); return Number(j.total ?? (j.tokens ?? []).length) }
+  /** Fresh data for specific coins, by address. */
+  async byAddress(addrs: string[]) { const out = await Promise.all(addrs.map(a => fetch(`${this.cfg.api}/api/tokens?search=${a.toLowerCase()}&limit=5`).then(r => r.ok ? r.json() : null).then(j => j ? this.listOf(j).find(c => same(c.address, a)) ?? null : null).catch(() => null))); return out.filter(Boolean) as Coin[] }
   async sortBy(x: Sort) { if (x === this.sort) return; this.sort = x; this.page = 1; this.head = 0; this.coins = []; this.bump(); await this.loadCoins() }
 
-  async trades(a: Hex): Promise<Trade[]> { const r = await fetch(`${this.cfg.api}/api/tokens/${a.toLowerCase()}/trades?limit=40`); if (!r.ok) throw new Error(); return ((await r.json()).trades ?? []) as Trade[] }
+  async trades(a: Hex): Promise<Trade[]> { const r = await fetch(`${this.cfg.api}/api/tokens/${a.toLowerCase()}/trades?limit=100`); if (!r.ok) throw new Error(); return ((await r.json()).trades ?? []) as Trade[] }
   async holders(a: Hex): Promise<Holder[]> { const r = await fetch(`${this.cfg.api}/api/tokens/${a.toLowerCase()}/holders?limit=10`); if (!r.ok) throw new Error(); return ((await r.json()).holders ?? []) as Holder[] }
   get vaultAddrs() { const c = this.cfg?.contracts; return c ? [c.vault, c.adapter, c.gate].filter(Boolean).map(x => String(x).toLowerCase()) : [] }
   async candles(a: Hex, interval: string): Promise<Candle[]> {
@@ -160,7 +170,7 @@ class Store {
   }
   /** Closes the account in this tab. The passkey opens it again. */
   lock() { this.seed = null; session.set(null); this.notes = []; this.pocket = []; this.synced = false; this.bump() }
-  forget() { session.set(null); this.hasPasskey = false; try { localStorage.removeItem('sorien.passkey') } catch { /* private mode */ } this.seed = null; this.notes = []; this.pocket = []; this.rules = null; this.tickets = []; this.log = []; for (const k of ['seed', 'rules', 'tickets', 'log', 'box']) disk.set(k, null); this.boxIndex = 0; this.bump() }
+  forget() { session.set(null); this.hasPasskey = false; try { localStorage.removeItem('sorien.passkey') } catch { /* private mode */ } this.seed = null; this.notes = []; this.pocket = []; this.rules = null; this.tickets = []; this.log = []; for (const k of ['seed', 'rules', 'tickets', 'log', 'box', 'basis']) disk.set(k, null); this.basis = {}; this.boxIndex = 0; this.bump() }
 
   // ---------- spending ----------
   // Proofs are made in a worker, so the page stays responsive. One at a time.
@@ -219,7 +229,21 @@ class Store {
       await this.submit(signer, coin, { kind: 'swap', amount: part, tokenOut: HYPE, minOut: await min(part), deadline: deadline(), maxFeeBps }, '/relay', say); await this.settle(); left -= part
     }
   }
-  trade = (coin: Coin, buy: boolean, amount: bigint, slip: number) => this.run(say => this.swap(this.accounts()!.main.owner, coin.address, buy, amount, slip, say))
+  trade = (coin: Coin, buy: boolean, amount: bigint, slip: number) => this.run(async say => {
+    const k = coin.address.toLowerCase(), c0 = this.balance(coin.address), h0 = this.balance(HYPE)
+    try { await this.swap(this.accounts()!.main.owner, coin.address, buy, amount, slip, say) } finally { this.record(k, this.balance(coin.address) - c0, this.balance(HYPE) - h0) }
+  })
+  /** Updates what a coin cost you from how the balances moved. A sell takes its share of the cost and books the rest as profit or loss. */
+  private record(k: string, dCoin: bigint, dHype: bigint) {
+    const b = this.basis[k] ?? { cost: 0n, qty: 0n, realized: 0n }
+    if (dCoin > 0n) { b.cost += dHype < 0n ? -dHype : 0n; b.qty += dCoin }
+    else if (dCoin < 0n && b.qty > 0n) { const sold = -dCoin > b.qty ? b.qty : -dCoin, part = (b.cost * sold) / b.qty; b.cost -= part; b.qty -= sold; b.realized += (dHype > 0n ? dHype : 0n) - part }
+    else return
+    if (b.qty === 0n) b.cost = 0n
+    this.basis = { ...this.basis, [k]: b }; disk.set('basis', this.basis); this.bump()
+  }
+  /** Average entry in HYPE per whole coin, if you hold any. */
+  entry(a: Hex) { const b = this.basis[a.toLowerCase()]; return b && b.qty > 0n ? Number(b.cost) / Number(b.qty) : null }
   move = (toPocket: boolean, amount: bigint) => this.run(async say => {
     const a = this.accounts()!; const from = toPocket ? a.main.owner : a.agent.owner
     await this.gather(from, amount + (this.info?.fees.trade ?? 0n), say)
