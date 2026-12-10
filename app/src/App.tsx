@@ -49,32 +49,42 @@ type Fresh = { coin: string; trades: Trade[] }
 const SECS: Record<string, number> = { '1m': 60, '5m': 300, '15m': 900, '1h': 3600, '4h': 14400, '1d': 86400 }
 
 /** Dark or light inside the terminal. Starts from the device's setting until you pick one. */
+type Mode = 'light' | 'dark' | 'midnight'
+const MODES: Mode[] = ['light', 'dark', 'midnight']
+/** Light, dark or midnight inside the terminal. Starts from the device's setting until you pick one. */
 const theme = {
-  get(): boolean { try { const v = localStorage.getItem('sorien.theme'); return v ? v === 'dark' : matchMedia('(prefers-color-scheme: dark)').matches } catch { return false } },
-  set(d: boolean) { try { localStorage.setItem('sorien.theme', d ? 'dark' : 'light') } catch { /* private mode */ } document.documentElement.classList.toggle('dark', d); bus.dispatchEvent(new Event('theme')) },
+  get(): Mode { try { const v = localStorage.getItem('sorien.theme') as Mode | null; return v && MODES.includes(v) ? v : matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light' } catch { return 'light' } },
+  apply(m: Mode) { const c = document.documentElement.classList; c.toggle('dark', m !== 'light'); c.toggle('midnight', m === 'midnight') },
+  set(m: Mode) { try { localStorage.setItem('sorien.theme', m) } catch { /* private mode */ } theme.apply(m); bus.dispatchEvent(new Event('theme')) },
 }
-function useDark() { const [d, set] = useState(theme.get); useEffect(() => { const f = () => set(theme.get()); bus.addEventListener('theme', f); return () => bus.removeEventListener('theme', f) }, []); return d }
+function useMode() { const [m, set] = useState(theme.get); useEffect(() => { const f = () => set(theme.get()); bus.addEventListener('theme', f); return () => bus.removeEventListener('theme', f) }, []); return m }
+const ICON: Record<Mode, React.ReactNode> = {
+  light: <><circle cx="12" cy="12" r="4.2" /><path d="M12 2.5v2.2M12 19.3v2.2M2.5 12h2.2M19.3 12h2.2M5.3 5.3l1.6 1.6M17.1 17.1l1.6 1.6M5.3 18.7l1.6-1.6M17.1 6.9l1.6-1.6" /></>,
+  dark: <path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5Z" />,
+  midnight: <><path d="M18 15.5A7 7 0 0 1 8.5 6a7 7 0 1 0 9.5 9.5Z" /><path d="M17.5 3.5l.6 1.6 1.6.6-1.6.6-.6 1.6-.6-1.6-1.6-.6 1.6-.6zM21 9l.35.9.9.35-.9.35L21 11.5l-.35-.9-.9-.35.9-.35z" /></>,
+}
+
 
 const IVS = ['1m', '5m', '15m', '1h', '4h', '1d']
 type Bar = { o: number; h: number; l: number; c: number; v: number }
 function Chart({ coin }: { coin: Coin }) {
-  const box = useRef<HTMLDivElement>(null), dk = useDark(), [iv, setIv] = useState('1m'), first = useRef<number | null>(null), [msg, setMsg] = useState(''), [leg, setLeg] = useState<Bar | null>(null), last = useRef<Bar | null>(null)
+  const box = useRef<HTMLDivElement>(null), mode = useMode(), dk = mode !== 'light', mn = mode === 'midnight', [iv, setIv] = useState('1m'), first = useRef<number | null>(null), [msg, setMsg] = useState(''), [leg, setLeg] = useState<Bar | null>(null), last = useRef<Bar | null>(null)
   useEffect(() => {
     const el = box.current!; let live = true
-    const INK = dk ? '#f0e9ec' : '#1a0f14', inkA = (a: number) => dk ? `rgba(240,233,236,${a})` : `rgba(26,15,20,${a})`, UPV = inkA(dk ? .18 : .13), DNV = dk ? 'rgba(247,141,177,.45)' : 'rgba(247,141,177,.35)'
+    const INK = mn ? '#e8ecf6' : dk ? '#f0e9ec' : '#1a0f14', inkA = (a: number) => mn ? `rgba(232,236,246,${a})` : dk ? `rgba(240,233,236,${a})` : `rgba(26,15,20,${a})`, UPV = inkA(dk ? .18 : .13), DNV = dk ? 'rgba(247,141,177,.45)' : 'rgba(247,141,177,.35)'
     // One number of decimals for the whole axis, picked from the coin's price.
     const p0 = coin.priceUsd > 0 ? coin.priceUsd : 1, dp = p0 >= 1 ? 2 : Math.min(14, Math.floor(-Math.log10(p0)) + 3)
     const ch = createChart(el, {
       autoSize: true,
-      layout: { background: { type: ColorType.Solid, color: 'transparent' }, textColor: dk ? '#8f7f87' : '#9a8a92', fontFamily: 'Funnel Sans Variable', fontSize: 11, attributionLogo: false },
+      layout: { background: { type: ColorType.Solid, color: 'transparent' }, textColor: mn ? '#7d879e' : dk ? '#8f7f87' : '#9a8a92', fontFamily: 'Funnel Sans Variable', fontSize: 11, attributionLogo: false },
       grid: { vertLines: { visible: false }, horzLines: { color: inkA(.05) } },
-      crosshair: { mode: CrosshairMode.Normal, vertLine: { color: inkA(.22), width: 1, style: LineStyle.Dashed, labelBackgroundColor: dk ? '#3a2b32' : '#1a0f14' }, horzLine: { color: inkA(.22), width: 1, style: LineStyle.Dashed, labelBackgroundColor: dk ? '#3a2b32' : '#1a0f14' } },
+      crosshair: { mode: CrosshairMode.Normal, vertLine: { color: inkA(.22), width: 1, style: LineStyle.Dashed, labelBackgroundColor: mn ? '#26304a' : dk ? '#3a2b32' : '#1a0f14' }, horzLine: { color: inkA(.22), width: 1, style: LineStyle.Dashed, labelBackgroundColor: mn ? '#26304a' : dk ? '#3a2b32' : '#1a0f14' } },
       rightPriceScale: { borderVisible: false, scaleMargins: { top: .1, bottom: .24 } },
       timeScale: { borderVisible: false, timeVisible: true, barSpacing: 11, minBarSpacing: 4, rightOffset: 4 },
       handleScale: { axisPressedMouseMove: { time: true, price: false } },
     })
     // One ink line over a pink wash, like the brand's glass.
-    const ser = ch.addAreaSeries({ lineColor: INK, lineWidth: 2, topColor: dk ? 'rgba(247,141,177,.32)' : 'rgba(247,141,177,.42)', bottomColor: 'rgba(247,141,177,0)', crosshairMarkerRadius: 4.5, crosshairMarkerBorderColor: dk ? '#1c1217' : '#fff', crosshairMarkerBackgroundColor: INK, lineType: LineType.Simple, priceLineColor: '#f27aa3', priceLineStyle: LineStyle.Dotted, priceFormat: { type: 'custom', formatter: (n: number) => n.toFixed(dp), minMove: 1e-14 } })
+    const ser = ch.addAreaSeries({ lineColor: INK, lineWidth: 2, topColor: dk ? 'rgba(247,141,177,.32)' : 'rgba(247,141,177,.42)', bottomColor: 'rgba(247,141,177,0)', crosshairMarkerRadius: 4.5, crosshairMarkerBorderColor: mn ? '#0c1120' : dk ? '#1c1217' : '#fff', crosshairMarkerBackgroundColor: INK, lineType: LineType.Simple, priceLineColor: '#f27aa3', priceLineStyle: LineStyle.Dotted, priceFormat: { type: 'custom', formatter: (n: number) => n.toFixed(dp), minMove: 1e-14 } })
     const vol = ch.addHistogramSeries({ priceScaleId: 'v', priceFormat: { type: 'volume' }, lastValueVisible: false, priceLineVisible: false })
     ch.priceScale('v').applyOptions({ scaleMargins: { top: .82, bottom: 0 } })
     const bars = new Map<number, Bar>()
@@ -107,7 +117,7 @@ function Chart({ coin }: { coin: Coin }) {
     }
     void load(true); const t = setInterval(() => void load(false), iv === '1m' ? 30_000 : 60_000)
     return () => { live = false; clearInterval(t); bus.removeEventListener('fresh', onFresh); ch.remove() }
-  }, [coin.address, iv, dk])
+  }, [coin.address, iv, mode])
   return <div className="chart">
     <div className="chart-top">
       <div className="seg ivs" role="group" aria-label="Candle size">{IVS.map(x => <button key={x} aria-pressed={x === iv} onClick={() => setIv(x)}>{x}</button>)}</div>
@@ -322,12 +332,12 @@ void store.start()
 export default Terminal
 function Terminal() {
   const s = useStore(), [t, setT] = useState<(typeof TABS)[number]>('Trade'), [list, setList] = useState(false); tab = setT
-  const c = s.coin, dark = useDark()
-  useEffect(() => { document.documentElement.classList.toggle('dark', dark); return () => document.documentElement.classList.remove('dark') }, [dark])
+  const c = s.coin, mode = useMode()
+  useEffect(() => { theme.apply(mode); return () => theme.apply('light') }, [mode])
   return <div className="app">
     <header><a className="brand" href="#home" aria-label="Sorien home"><Seal s={32} /><Wordmark h={17} /></a>
       <nav aria-label="Sections">{s.seed && TABS.map(x => <button key={x} aria-current={x === t ? 'page' : undefined} onClick={() => setT(x)}>{x}</button>)}</nav>
-      <button className="mode" aria-pressed={dark} aria-label={dark ? 'Light mode' : 'Dark mode'} title={dark ? 'Light mode' : 'Dark mode'} onClick={() => theme.set(!dark)}><svg viewBox="0 0 24 24" aria-hidden="true">{dark ? <><circle cx="12" cy="12" r="4.2" /><path d="M12 2.5v2.2M12 19.3v2.2M2.5 12h2.2M19.3 12h2.2M5.3 5.3l1.6 1.6M17.1 17.1l1.6 1.6M5.3 18.7l1.6-1.6M17.1 6.9l1.6-1.6" /></> : <path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5Z" />}</svg></button>
+      <div className="modes" role="group" aria-label="Appearance">{MODES.map(m => <button key={m} aria-pressed={mode === m} aria-label={`${m[0].toUpperCase()}${m.slice(1)} mode`} title={`${m[0].toUpperCase()}${m.slice(1)}`} onClick={() => theme.set(m)}><svg viewBox="0 0 24 24" aria-hidden="true">{ICON[m]}</svg></button>)}</div>
     </header>
     {s.syncError && <p className="note bad banner">{s.syncError}</p>}
     <main className={list ? 'listing' : ''}>

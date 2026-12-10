@@ -206,8 +206,10 @@ button,input{font:inherit;color:inherit}button{cursor:pointer;border:0;backgroun
 
 /* dark mode, inside the terminal only */
 .app{color:var(--ink)}
-.app>header .mode{margin-left:auto;width:2.4rem;height:2.4rem;padding:0;display:grid;place-items:center;background:none;box-shadow:inset 0 0 0 1px var(--line2);border-radius:999px}
-.app>header .mode:hover:not(:disabled){background:var(--paper)}.mode svg{width:1.05rem;height:1.05rem;fill:none;stroke:var(--ink);stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.modes{margin-left:auto;display:flex;gap:2px;padding:3px;border-radius:999px;box-shadow:inset 0 0 0 1px var(--line2)}
+.modes button{width:2rem;height:2rem;padding:0;display:grid;place-items:center;background:none;border-radius:999px}
+.modes button:hover:not(:disabled){background:var(--paper)}.modes button[aria-pressed=true],.modes button[aria-pressed=true]:hover:not(:disabled){background:var(--ink)}
+.modes svg{width:1rem;height:1rem;fill:none;stroke:var(--soft);stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}.modes button[aria-pressed=true] svg{stroke:var(--glass)}
 html.dark{color-scheme:dark;background:#120a0e}
 html.dark .app{--glass:#120a0e;--paper:#21151b;--line:#2a1d23;--line2:#3a2a32;--ink:#f0e9ec;--soft:#b6a6ae;--faint:#86767e;--blush:#43202f;--up:#4fd197;--down:#ff7a96}
 html.dark .app .brand svg:first-child path{fill:#1a0f14}
@@ -224,3 +226,14 @@ html.dark .trace{background:#1f2a24}html.dark .trace.t1{background:#2f2817}html.
 html.dark .chg.up{color:#4fd197}html.dark .chg.down{color:#ff7a96}
 html.dark .w-sub .down{color:#ff9ab0}
 html.dark .start p{color:var(--soft)}
+
+/* midnight: deep blue-black, cooler and darker than dark, pink stays the accent */
+html.midnight{background:#060912}
+html.midnight .app{--glass:#060912;--paper:#0f1424;--line:#171d2e;--line2:#252d44;--ink:#e8ecf6;--soft:#a3acc2;--faint:#6f7890;--blush:#2d1830}
+html.midnight .mid{background:#0a0e1a}
+html.midnight .card.ink,html.midnight .side>.card.ink{background:#121a30;color:#e8ecf6}
+html.midnight .wallet .two button:first-child{background:#e8ecf6!important;color:#060912}
+html.midnight .wallet .w-split i:first-child,html.midnight .w-legend .a{background:#e8ecf6}
+html.midnight .go{color:#060912}
+html.midnight .hbar i:nth-child(n+2){background:#c3cadb}html.midnight .hbar i:nth-child(n+4){background:#7d879e}html.midnight .hbar i:nth-child(n+7){background:#4a5470}
+html.midnight .app .brand svg:first-child path{fill:#060912}
