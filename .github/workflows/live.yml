@@ -29,3 +29,13 @@ jobs:
           print('real proof accepted:', rpc('eth_call', 'latest'))
           g = rpc('eth_estimateGas'); print('gas to check it, data included:', int(json.loads(g)['result'], 16) if 'result' in g else g)
           PY
+      - name: Largest transaction Elysium accepts (an empty throwaway key, so nothing can execute)
+        run: |
+          export ETH_RPC_URL=https://rpc.elysium.kinetiq.xyz
+          K=0x$(openssl rand -hex 32); GP=$(cast gas-price)
+          for kb in 94 110 116 120 124 127 128 130 136 160; do
+            D=0x$(head -c $((kb * 1024)) /dev/urandom | od -An -tx1 -v | tr -d ' \n')
+            TX=$(cast mktx --private-key $K --nonce 0 --gas-limit 30000000 --gas-price $GP 0x000000000000000000000000000000000000dEaD "$D" 2>&1 | tail -1)
+            R=$(printf '{"jsonrpc":"2.0","id":1,"method":"eth_sendRawTransaction","params":["%s"]}' "$TX" | curl -sS -H 'content-type: application/json' --data-binary @- $ETH_RPC_URL | head -c 200)
+            echo "$kb KB: $R"
+          done
