@@ -27,7 +27,7 @@ function Copy({ text, children }: { text: string; children: ReactNode }) {
 const Pic = ({ c }: { c: Coin }) => { const [bad, set] = useState(false); return c.imageUrl && !bad ? <img className="pic" src={c.imageUrl} alt="" loading="lazy" onError={() => set(true)} /> : <span className="pic">{c.symbol.slice(0, 1)}</span> }
 const Chg = ({ v }: { v: number | null }) => (v == null ? <span className="chg">new</span> : <span className={`chg ${v >= 0 ? 'up' : 'down'}`}>{v >= 0 ? '+' : ''}{v.toFixed(1)}%</span>)
 
-const SORTS: [Sort, string][] = [['trending', 'Hot'], ['volume', 'Volume'], ['new', 'New'], ['gainers', 'Gainers'], ['losers', 'Losers'], ['mcap', 'Cap']]
+const SORTS: [Sort, string][] = [['trending', 'Hot'], ['volume', 'Vol'], ['new', 'New'], ['gainers', 'Gainers'], ['losers', 'Losers'], ['mcap', 'Cap']]
 function Coins({ pick }: { pick: () => void }) {
   const s = useStore(), [q, setQ] = useState(''), [found, setFound] = useState<Coin[] | null>(null)
   useEffect(() => { if (q.trim().length < 2) { setFound(null); return } let live = true; const t = setTimeout(async () => { const r = await store.loadCoins(q.trim()); if (live) setFound(r) }, 250); return () => { live = false; clearTimeout(t) } }, [q])
