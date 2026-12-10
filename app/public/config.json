@@ -4,9 +4,9 @@
   "api": "https://api.montramarkets.xyz",
   "relayer": "/api",
   "contracts": {
-    "vault": "0x2069F7F6a5325eA6C950eEf17d8345966B6e186e",
-    "gate": "0x58F4f0FF57223a68C331f0491bd01aB534860ac8",
-    "adapter": "0xAE495e708665635fbbA21AeA03f4958e5f2a168b",
-    "deployBlock": 19671357
+    "vault": "0x9082ebF3B3FBE2E5c93521633F78260a63a80B09",
+    "gate": "0xF1bE969E4bEd28F11979eEEC47151DDF8C0A747b",
+    "adapter": "0x256C5086c82278Fb30930E20650558577a094372",
+    "deployBlock": 21548165
   }
 }
