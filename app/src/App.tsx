@@ -121,7 +121,7 @@ function Trade({ coin }: { coin: Coin }) {
     <div className="seg big" role="group" aria-label="Side"><button aria-pressed={buy} onClick={() => setBuy(true)}>Buy</button><button aria-pressed={!buy} onClick={() => setBuy(false)}>Sell</button></div>
     <label className="field"><span>{buy ? 'You pay' : 'You sell'}</span><span className="in"><input inputMode="decimal" placeholder="0" value={v} onChange={e => setV(e.target.value)} /><b>{buy ? 'HYPE' : coin.symbol}</b></span></label>
     <div className="chips">{buy ? ['0.05', '0.1', '0.25', '0.5'].map(x => <button key={x} onClick={() => setV(x)}>{x}</button>) : [25, 50, 75, 100].map(p => <button key={p} disabled={!held} onClick={() => setV(formatEther((held * BigInt(p)) / 100n))}>{p}%</button>)}</div>
-    <dl><div><dt>You get about</dt><dd className="money">{qe || (out == null ? (wei ? '…' : '0') : `${amt(out)} ${buy ? coin.symbol : 'HYPE'}`)}</dd></div><div><dt>{buy ? 'Fees, including network' : 'Network fee, already taken off'}</dt><dd>{num(Number(formatEther(fees)))} HYPE</dd></div>
+    <dl><div><dt>You get about</dt><dd className="money">{qe || (out == null ? (wei ? '…' : '0') : `${amt(out)} ${buy ? coin.symbol : 'HYPE'}`)}</dd></div><div><dt>{buy && (s.info?.feeBps ?? 0n) > 0n ? 'Fees, including network' : buy ? 'Network fee' : 'Network fee, already taken off'}</dt><dd>{num(Number(formatEther(fees)))} HYPE</dd></div>
       <div><dt>Slippage</dt><dd className="seg">{[2, 5, 15].map(x => <button key={x} aria-pressed={x === slip} onClick={() => setSlip(x)}>{x}%</button>)}</dd></div></dl>
     <button className="go" disabled={!!s.step || !wei || short_ || !out || s.info?.paused} onClick={() => a.go(() => store.trade(coin, buy, wei, slip), buy ? `Bought ${coin.symbol}. It is in your private balance.` : `Sold ${coin.symbol}. The HYPE is in your private balance.`)}>{s.step || (wei && short_ ? (buy ? 'Not enough HYPE' : `No ${coin.symbol} to sell`) : `${buy ? 'Buy' : 'Sell'} ${coin.symbol}`)}</button>
     {a.say}
@@ -203,7 +203,7 @@ function Vault() {
   const fill = s.info.cap ? Number((s.info.exposure * 10000n) / s.info.cap) / 100 : 0, left = Math.max(0, s.info.nextFerry - Date.now())
   return <div className="card vault"><h4>The vault<small>shared by everyone</small></h4>
     <div className="meter"><i style={{ width: `${Math.min(100, fill)}%` }} /></div>
-    <dl className="kv"><div><dt>Inside</dt><dd>{amt(s.info.exposure)} HYPE</dd></div><div><dt>Limit</dt><dd>{amt(s.info.cap)} HYPE</dd></div><div><dt>Next ferry</dt><dd>{Math.floor(left / 60000)}:{String(Math.floor(left / 1000) % 60).padStart(2, '0')}</dd></div><div><dt>Fee</dt><dd>{Number(s.info.feeBps) / 100}%</dd></div></dl></div>
+    <dl className="kv"><div><dt>Inside</dt><dd>{amt(s.info.exposure)} HYPE</dd></div><div><dt>Limit</dt><dd>{amt(s.info.cap)} HYPE</dd></div><div><dt>Next ferry</dt><dd>{Math.floor(left / 60000)}:{String(Math.floor(left / 1000) % 60).padStart(2, '0')}</dd></div>{s.info.feeBps > 0n && <div><dt>Fee</dt><dd>{Number(s.info.feeBps) / 100}%</dd></div>}</dl></div>
 }
 
 function Positions({ go }: { go: (t: (typeof TABS)[number]) => void }) {
