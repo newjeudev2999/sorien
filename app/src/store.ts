@@ -226,7 +226,7 @@ class Store {
     await this.submit(from, HYPE, { kind: 'send', amount, to: toPocket ? a.agent.view : a.main.view }, '/relay', say); await this.settle()
   })
   sendTo = (address: string, amount: bigint) => this.run(async say => {
-    const to = parseAddress(address); if (!to) throw new Error('That is not a Sorien address. They start with sorien1.')
+    const to = parseAddress(address); if (!to) throw new Error('That is not a Sorien address. They start with sorien2. Older sorien1 addresses no longer work, so ask them for their new one.')
     await this.gather(this.accounts()!.main.owner, amount + (this.info?.fees.trade ?? 0n), say); await this.submit(this.accounts()!.main.owner, HYPE, { kind: 'send', amount, to }, '/relay', say); await this.settle()
   })
   withdraw = (size: bigint, recipient: Hex, ferry: boolean) => this.run(async say => {

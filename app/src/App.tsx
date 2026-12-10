@@ -290,7 +290,7 @@ function Account() {
   return <div className="stack"><h2>Account</h2>
     <div className="key card ink"><span className="glyph" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="8" cy="12" r="4" /><path d="M12 12h9M18 12v3M21 12v2" /></svg></span><div><b>Your passkey is your account</b><p>It lives in your password manager and syncs to your devices. There's no email and no seed phrase. If you delete the passkey, the balance can't be recovered.</p></div></div>
     <h3>Send privately</h3><p className="note">Neither of you, nor the amount, shows on chain.</p>
-    <label className="field"><span>Their Sorien address</span><span className="in"><input value={to} onChange={e => setTo(e.target.value)} placeholder="sorien1…" /></span></label>
+    <label className="field"><span>Their Sorien address</span><span className="in"><input value={to} onChange={e => setTo(e.target.value)} placeholder="sorien2…" /></span></label>
     <label className="field"><span>Amount</span><span className="in"><input inputMode="decimal" value={v} onChange={e => setV(e.target.value)} /><b>HYPE</b></span></label>
     <button className="go" disabled={!!s.step || !toWei(v) || !to} onClick={() => a.go(() => store.sendTo(to, toWei(v)), 'Sent.')}>{s.step || 'Send'}</button>{a.say}
     <Copy text={s.sorienAddress}>Copy my Sorien address</Copy>

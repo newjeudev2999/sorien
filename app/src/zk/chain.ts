@@ -1,6 +1,6 @@
 // Everything that reads the chain. Shared by the terminal, the relayer and the tests.
 import { getAddress, type Hex, type PublicClient } from 'viem'
-import { EXT_TUPLE, HYPE, Tree, commitmentOf, complete, decryptNote, depositBlinding, depositPartial, nullifierOf, type Note, type View } from './core'
+import { EXT_TUPLE, HYPE, Tree, commitmentOf, complete, decryptNote, NOTE_BYTES, depositBlinding, depositPartial, nullifierOf, type Note, type View } from './core'
 
 const key = { type: 'tuple', components: [{ name: 'currency0', type: 'address' }, { name: 'currency1', type: 'address' }, { name: 'fee', type: 'uint24' }, { name: 'tickSpacing', type: 'int24' }, { name: 'hooks', type: 'address' }] } as const
 const proof = { type: 'tuple', name: 'p', components: [{ name: 'root', type: 'uint256' }, { name: 'nullifiers', type: 'uint256[2]' }, { name: 'commitments', type: 'uint256[2]' }, { name: 'proof', type: 'bytes' }] } as const
@@ -65,7 +65,7 @@ export class Chain {
     const out: Note[] = []
     for (const l of this.leaves) {
       let n: Note | null = null
-      const d = l.note.length === 314 ? decryptNote(l.note, v) : null
+      const d = l.note.length === 2 + 2 * NOTE_BYTES ? decryptNote(l.note, v) : null
       if (d) n = { ...d, amount: l.amount > 0n ? l.amount : d.amount, token: l.amount > 0n ? getAddress(l.token) : d.token, account: v.account, index: l.index }
       if ((!n || commitmentOf(n) !== l.commitment) && l.amount > 0n && l.token.toLowerCase() === HYPE.toLowerCase()) {
         const b = boxes.find(b => complete(b.partial, l.amount, l.token) === l.commitment)

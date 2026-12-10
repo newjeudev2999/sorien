@@ -9,7 +9,7 @@ export type Prover = (input: Uint8Array, force?: boolean) => Promise<Uint8Array>
 export type Action =
   | { kind: 'swap'; amount: bigint; tokenOut: Hex; minOut: bigint; deadline: bigint; maxFeeBps: bigint }
   | { kind: 'withdraw'; amount: bigint; recipient: Hex }
-  | { kind: 'send'; amount: bigint; to: { account: bigint; encPublic: Uint8Array; noteKey?: Uint8Array } }
+  | { kind: 'send'; amount: bigint; to: { account: bigint; encPublic: Uint8Array; kemPublic: Uint8Array; noteKey?: Uint8Array } }
 
 export type Request = {
   chainId: number; vault: Hex; signer: Signer; tree: Tree

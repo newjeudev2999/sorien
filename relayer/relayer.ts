@@ -45,8 +45,8 @@ export function createRelayer(o: Opts) {
     const u = (x: unknown) => typeof x === 'bigint' && x >= 0n && x < 2n ** 256n
     const p = b?.proof, e = b?.ext
     const ok = p && e && [p.root, ...(p.nullifiers ?? []), ...(p.commitments ?? []), e.amount, e.minOut, e.legPartial, e.deadline, e.relayFee, e.maxFeeBps].every(u)
-      && p.nullifiers?.length === 2 && p.commitments?.length === 2 && typeof p.proof === 'string' && /^0x[0-9a-f]{162752}$/i.test(p.proof) && [e.token, e.recipient, e.tokenOut, e.relayer].every((a: any) => isAddress(a, { strict: false }))
-      && [e.note0, e.note1, e.legNote].every((n: any) => typeof n === 'string' && /^0x([0-9a-f]{2}){0,200}$/i.test(n))
+      && p.nullifiers?.length === 2 && p.commitments?.length === 2 && typeof p.proof === 'string' && /^0x[0-9a-f]{212864}$/i.test(p.proof) && [e.token, e.recipient, e.tokenOut, e.relayer].every((a: any) => isAddress(a, { strict: false }))
+      && [e.note0, e.note1, e.legNote].every((n: any) => typeof n === 'string' && /^0x([0-9a-f]{2}){0,1244}$/i.test(n))
     if (!ok) throw new Refuse(400, 'Malformed request')
     if (getAddress(e.relayer) !== getAddress(me)) throw new Refuse(400, 'This was made for another relayer')
     return { proof: p, ext: e }
@@ -73,7 +73,7 @@ export function createRelayer(o: Opts) {
     },
     async 'POST /enter'(b) {
       const { partial, refundTo, size, note, tx } = b ?? {}
-      if (typeof partial !== 'bigint' || partial >= FIELD || typeof size !== 'bigint' || !isAddress(refundTo ?? '', { strict: false }) || !/^0x([0-9a-f]{2}){0,200}$/i.test(note ?? '')) throw new Refuse(400, 'Malformed request')
+      if (typeof partial !== 'bigint' || partial >= FIELD || typeof size !== 'bigint' || !isAddress(refundTo ?? '', { strict: false }) || !/^0x([0-9a-f]{2}){0,1244}$/i.test(note ?? '')) throw new Refuse(400, 'Malformed request')
       const box = await pub.readContract({ address: c.gate, abi: gateAbi, functionName: 'boxAddress', args: [partial, refundTo] })
       const fee = (await fees()).enter
       const bal = await pub.getBalance({ address: box })
