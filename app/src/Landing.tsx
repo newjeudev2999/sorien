@@ -20,7 +20,7 @@ function Hero({ enter }: { enter: () => void }) {
       {gl ? <canvas ref={cv} className="rings" aria-hidden="true" /> : <div className="rings still" aria-hidden="true" />}
       <div className="stage-copy">
         <h1>Trade behind<br />the glass.</h1>
-        <div className="lede"><p>The post-quantum private trading terminal on Elysium. Trade, hold and send privately, with proofs built on hashes instead of BN254.</p>
+        <div className="lede"><p>The post-quantum private trading terminal on Elysium. Trade, hold and send privately, with proofs built on hashes instead of BN254 elliptic curves.</p>
           <div className="cta"><button className="go" onClick={enter}>Open Sorien</button></div></div>
       </div>
     </div>
