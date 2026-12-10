@@ -1,5 +1,5 @@
 name: Deploy to Elysium
-on: { workflow_dispatch: { inputs: { relayer: { description: "Relayer wallet address", default: "0xd950f12cb5b8e1d23a69d807ea85536084e8bccc" }, cap: { description: "Vault limit in HYPE", default: "5" }, min_riders: { description: "People needed for a ferry", default: "3" } } } }
+on: { workflow_dispatch: { inputs: { relayer: { description: "Relayer wallet address", default: "0xd950f12cb5b8e1d23a69d807ea85536084e8bccc" }, hard_cap: { description: "Hard limit in HYPE, fixed forever", default: "500" }, cap: { description: "Vault limit in HYPE, up to the hard limit", default: "500" }, min_riders: { description: "People needed for a ferry", default: "3" } } } }
 permissions: { contents: write }
 jobs:
   deploy:
@@ -18,9 +18,10 @@ jobs:
           RELAYER: ${{ inputs.relayer }}
           MIN_RIDERS: ${{ inputs.min_riders }}
           CAP_HYPE: ${{ inputs.cap }}
+          HARD_CAP_HYPE: ${{ inputs.hard_cap }}
         run: |
           RPC=https://rpc.elysium.kinetiq.xyz
-          export CAP=$(cast to-wei "$CAP_HYPE")
+          export CAP=$(cast to-wei "$CAP_HYPE") HARD_CAP=$(cast to-wei "$HARD_CAP_HYPE")
           BLOCK=$(cast block-number --rpc-url $RPC)
           forge build
           forge script script/Deploy.s.sol --rpc-url $RPC --broadcast --slow | tee out.txt

@@ -1,5 +1,5 @@
 name: Change settings
-on: { workflow_dispatch: { inputs: { cap: { description: "Vault limit in HYPE", required: true }, min_riders: { description: "People needed for a ferry", required: true, default: "3" }, fee_bps: { description: "Trading fee, 50 is 0.5%", required: true, default: "50" }, paused: { description: "Pause deposits and trades", type: boolean, default: false } } } }
+on: { workflow_dispatch: { inputs: { cap: { description: "Vault limit in HYPE", required: true }, min_riders: { description: "People needed for a ferry", required: true, default: "3" }, fee_bps: { description: "Trading fee, 50 is 0.5%", required: true, default: "0" }, paused: { description: "Pause deposits and trades", type: boolean, default: false } } } }
 permissions: { contents: read }
 jobs:
   change:
