@@ -223,3 +223,4 @@ html.dark .trace{background:#1f2a24}html.dark .trace.t1{background:#2f2817}html.
 :where(html.dark .app) button:hover:not(:disabled){background:var(--line2)}
 html.dark .chg.up{color:#4fd197}html.dark .chg.down{color:#ff7a96}
 html.dark .w-sub .down{color:#ff9ab0}
+html.dark .start p{color:var(--soft)}
