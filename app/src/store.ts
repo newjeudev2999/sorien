@@ -93,7 +93,7 @@ class Store {
     } catch { /* the next scroll tries again */ } finally { this.paging = false; this.bump() }
   }
   /** One page of coins paired with HYPE, in any of Montra's orders, without touching the main list. */
-  async list(sort: Sort | 'progress' | 'graduated', limit = 40) { const r = await fetch(`${this.cfg.api}/api/tokens?sort=${sort}&limit=${limit}`); if (!r.ok) throw new Error(); return this.list_(await r.json()) }
+  async list(sort: Sort | 'progress' | 'graduated', limit = 40, stage?: 'new' | 'graduating' | 'graduated') { const r = await fetch(`${this.cfg.api}/api/tokens?sort=${sort}&limit=${limit}${stage ? `&stage=${stage}` : ''}`); if (!r.ok) throw new Error(); return this.list_(await r.json()) }
   private list_(j: unknown) { return this.listOf(j) }
   /** How many coins this creator has launched on Montra. */
   async launches(creator: string) { const r = await fetch(`${this.cfg.api}/api/tokens?creator=${creator.toLowerCase()}&limit=100`); if (!r.ok) throw new Error(); const j = await r.json(); return Number(j.total ?? (j.tokens ?? []).length) }

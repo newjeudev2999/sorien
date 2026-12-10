@@ -5,7 +5,7 @@ import { formatEther, isAddress, parseEther, type Hex } from 'viem'
 import { HYPE } from './zk/core'
 import { SIZES, passkeysWork, same, store, trace, useStore, type Coin, type Holder, type Rules, type Sort, type Trade } from './store'
 
-const usd = (n: number) => (n >= 1e6 ? `$${(n / 1e6).toFixed(2)}M` : n >= 1e3 ? `$${(n / 1e3).toFixed(1)}K` : `$${n.toFixed(n < 1 ? 4 : 2)}`)
+const usd = (n: number) => (n === 0 ? '$0' : n >= 1e6 ? `$${(n / 1e6).toFixed(2)}M` : n >= 1e3 ? `$${(n / 1e3).toFixed(1)}K` : `$${n.toFixed(n < 1 ? 4 : 2)}`)
 const num = (n: number) => (n >= 1e6 ? `${(n / 1e6).toFixed(2)}M` : n >= 1e3 ? `${(n / 1e3).toFixed(1)}K` : n >= 1 ? n.toFixed(2) : String(Number(n.toPrecision(3))))
 const fiat = (n: number) => `$${n.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
 const amt = (b: bigint) => num(Number(formatEther(b)))
@@ -227,8 +227,8 @@ function Pulse({ open }: { open: (c: Coin) => void }) {
     const f = async () => {
       if (document.hidden) return
       try {
-        const [a, b, c] = await Promise.all([store.list('new', 30), store.list('progress', 60), store.list('graduated', 30)])
-        if (live) setCols([a.filter(x => x.graduation?.stage !== 'graduated'), b.filter(x => x.graduation?.stage !== 'graduated' && (x.graduation?.progressBps ?? 0) >= 3000).slice(0, 30), c.filter(x => x.graduation?.stage === 'graduated')])
+        const [a, b, c] = await Promise.all([store.list('new', 30, 'new'), store.list('progress', 30, 'graduating'), store.list('graduated', 30, 'graduated')])
+        if (live) setCols([a, b, c])
       } catch { /* the next tick tries again */ }
     }
     void f(); const t = setInterval(f, 5000); return () => { live = false; clearInterval(t) }
@@ -339,7 +339,7 @@ function Market({ coin }: { coin: Coin }) {
     </dl>
     {stage && <div className="stage-bar"><p><span>{stage.stage === 'graduated' ? 'Graduated' : 'Bonding curve'}</span><b>{(stage.progressBps / 100).toFixed(0)}%</b></p><i><em style={{ width: `${stage.progressBps / 100}%` }} /></i></div>}</div>
     <div className="blk"><h4>Safety<small>facts, not advice</small></h4><dl className="kv safe">
-      <div><dt>Dev holds</dt><dd>{holders ? devHold ? `${devHold.pct.toFixed(2)}%` : holders.length ? `under ${holders[holders.length - 1].pct.toFixed(2)}%` : '…' : '…'}</dd></div>
+      <div><dt>Dev holds</dt><dd>{holders ? devHold ? `${devHold.pct.toFixed(2)}%` : holders.length ? `Not in top ${holders.length}` : '…' : '…'}</dd></div>
       <div><dt>Dev sold</dt><dd className={devSold > 0 ? 'warn' : ''}>{trades ? devSold > 0 ? `${usd(devSold)} in ${devSells.length}` : 'None seen' : '…'}</dd></div>
       <div><dt>Top 10 own</dt><dd className={top > 50 ? 'warn' : ''}>{holders?.length ? `${top.toFixed(1)}%` : '…'}</dd></div>
       <div><dt>Liquidity</dt><dd className={coin.liquiditySealed ? '' : 'warn'}>{coin.liquiditySealed == null ? '…' : coin.liquiditySealed ? 'Locked' : 'Not locked'}</dd></div>
