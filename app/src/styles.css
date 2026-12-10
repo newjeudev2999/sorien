@@ -199,3 +199,7 @@ button,input{font:inherit;color:inherit}button{cursor:pointer;border:0;backgroun
 .plot-wrap{flex:1;min-height:0;position:relative;display:flex}
 .plot-wrap .plot{flex:1;position:relative;z-index:1}
 .plot-wrap .mark{position:absolute;z-index:0;left:50%;top:44%;transform:translate(-50%,-50%);width:min(46%,420px);height:auto;fill:var(--ink);opacity:.045;pointer-events:none}
+
+.sorts{display:flex;gap:2px;overflow-x:auto;margin:0 -.2rem;flex:none}.sorts button{flex:none;height:1.75rem;padding:0 .6rem;border-radius:999px;background:none;color:var(--soft);font-size:.8rem;display:inline-flex;align-items:center}
+.sorts button[aria-selected=true]{background:var(--ink);color:var(--glass)}.sorts button:hover:not([aria-selected=true]){background:var(--paper)}
+.coins .note.more{color:var(--faint);font-size:.8rem;padding:.8rem .6rem}

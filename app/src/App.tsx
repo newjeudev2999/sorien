@@ -3,7 +3,7 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { createChart, ColorType, CrosshairMode, LineStyle, LineType } from 'lightweight-charts'
 import { formatEther, isAddress, parseEther, type Hex } from 'viem'
 import { HYPE } from './zk/core'
-import { SIZES, passkeysWork, same, store, trace, useStore, type Coin, type Holder, type Rules, type Trade } from './store'
+import { SIZES, passkeysWork, same, store, trace, useStore, type Coin, type Holder, type Rules, type Sort, type Trade } from './store'
 
 const usd = (n: number) => (n >= 1e6 ? `$${(n / 1e6).toFixed(2)}M` : n >= 1e3 ? `$${(n / 1e3).toFixed(1)}K` : `$${n.toFixed(n < 1 ? 4 : 2)}`)
 const num = (n: number) => (n >= 1e6 ? `${(n / 1e6).toFixed(2)}M` : n >= 1e3 ? `${(n / 1e3).toFixed(1)}K` : n >= 1 ? n.toFixed(2) : String(Number(n.toPrecision(3))))
@@ -27,15 +27,18 @@ function Copy({ text, children }: { text: string; children: ReactNode }) {
 const Pic = ({ c }: { c: Coin }) => { const [bad, set] = useState(false); return c.imageUrl && !bad ? <img className="pic" src={c.imageUrl} alt="" loading="lazy" onError={() => set(true)} /> : <span className="pic">{c.symbol.slice(0, 1)}</span> }
 const Chg = ({ v }: { v: number | null }) => (v == null ? <span className="chg">new</span> : <span className={`chg ${v >= 0 ? 'up' : 'down'}`}>{v >= 0 ? '+' : ''}{v.toFixed(1)}%</span>)
 
+const SORTS: [Sort, string][] = [['trending', 'Hot'], ['volume', 'Volume'], ['new', 'New'], ['gainers', 'Gainers'], ['losers', 'Losers'], ['mcap', 'Cap']]
 function Coins({ pick }: { pick: () => void }) {
   const s = useStore(), [q, setQ] = useState(''), [found, setFound] = useState<Coin[] | null>(null)
   useEffect(() => { if (q.trim().length < 2) { setFound(null); return } let live = true; const t = setTimeout(async () => { const r = await store.loadCoins(q.trim()); if (live) setFound(r) }, 250); return () => { live = false; clearTimeout(t) } }, [q])
   const list = found ?? s.coins
   return <section className="coins" aria-label="Coins">
-    <span className="search"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5" /><path d="m16 16 4 4" /></svg><input type="search" placeholder="Search coins or paste an address" value={q} onChange={e => setQ(e.target.value)} aria-label="Search coins" /></span><p className="label">Paired with HYPE<small>by volume</small></p>
+    <span className="search"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5" /><path d="m16 16 4 4" /></svg><input type="search" placeholder="Search coins or paste an address" value={q} onChange={e => setQ(e.target.value)} aria-label="Search coins" /></span><div className="sorts" role="tablist" aria-label="Sort coins">{SORTS.map(([k, l]) => <button key={k} role="tab" aria-selected={!found && s.sort === k} onClick={() => { setQ(''); void store.sortBy(k) }}>{l}</button>)}</div>
     {s.coinsError && <p className="note bad">{s.coinsError}</p>}
-    <ul>{list.map(c => <li key={c.address}><button className={s.coin && same(c.address, s.coin.address) ? 'row on' : 'row'} onClick={() => { store.coin = c; store.bump(); pick() }}>
+    <ul onScroll={e => { const u = e.currentTarget; if (!found && u.scrollTop + u.clientHeight > u.scrollHeight - 400) void store.loadMore() }}>{list.map(c => <li key={c.address}><button className={s.coin && same(c.address, s.coin.address) ? 'row on' : 'row'} onClick={() => { store.coin = c; store.bump(); pick() }}>
       <Pic c={c} /><span className="sym"><b>{c.symbol}</b><small>{c.name}</small></span><span className="r"><b>{usd(c.marketCapUsd)}</b><Chg v={c.change24hPct} /></span></button></li>)}
+      {!found && s.more && <li className="note more">Loading more coins</li>}
+      {!found && !list.length && !s.coinsError && <li className="note more">Loading coins</li>}
       {found && !found.length && <li className="note">No coin paired with HYPE matches that.</li>}</ul>
   </section>
 }

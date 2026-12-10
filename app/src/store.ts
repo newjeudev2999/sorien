@@ -13,6 +13,7 @@ type Config = { chainId: number; rpc: string; api: string; relayer: string | nul
 export type Info = { relayer: Hex; fees: { trade: bigint; enter: bigint; ride: bigint }; nextFerry: number; waiting: Record<string, number>; cap: bigint; exposure: bigint; feeBps: bigint; minRiders: bigint; ferries: bigint; paused: boolean }
 export type Ticket = { id: string; size: string; to: Hex; nullifiers: string[]; state: 'waiting' | 'left' | 'gone' }
 export type Rules = { coin: Hex; symbol: string; dip: number; spend: string; times: number; profit: number; stop: number; ref: number; bought: number; entries: number[]; on: boolean }
+export type Sort = 'trending' | 'volume' | 'new' | 'gainers' | 'losers' | 'mcap'
 export const SIZES = ['0.1', '0.5', '1']
 
 const json = (x: unknown) => JSON.stringify(x, (_, v) => (typeof v === 'bigint' ? `${v}n` : v))
@@ -62,18 +63,34 @@ class Store {
     this.bump(); void this.loadCoins(); void this.refresh()
     setInterval(() => { if (!document.hidden) void this.loadCoins() }, 10_000); setInterval(() => void this.refresh(), 8_000); setInterval(() => void this.agent(), 12_000)
   }
+  sort: Sort = 'trending'; page = 1; pages = 1; more = false; private head = 0
+  private list(j: unknown) { return ((Array.isArray(j) ? j : (j as { tokens?: Coin[] }).tokens ?? Object.values(j as object).find(Array.isArray) ?? []) as Coin[]).filter(c => c.quote?.native && isAddress(c.address, { strict: false })) }
+  /** Every Montra coin paired with HYPE, a page of 100 at a time, in the order you picked. */
   async loadCoins(search?: string) {
     try {
       const q = search ? `search=${encodeURIComponent(search)}&` : ''
-      const r = await fetch(`${this.cfg.api}/api/tokens?${q}sort=volume&limit=60`); if (!r.ok) throw new Error()
-      const j = await r.json(); const list = (Array.isArray(j) ? j : Object.values(j).find(Array.isArray) ?? []) as Coin[]
-      const native = list.filter(c => c.quote?.native && isAddress(c.address, { strict: false }))
+      const r = await fetch(`${this.cfg.api}/api/tokens?${q}sort=${search ? 'volume' : this.sort}&limit=100`); if (!r.ok) throw new Error()
+      const j = await r.json(), native = this.list(j)
       this.coinsError = ''
       if (search) return native
-      this.coins = native; this.coin = (this.coin && native.find(c => same(c.address, this.coin!.address))) || this.coin || native[0] || null
+      // Keep whatever pages were already scrolled in; the first page is the one that moves.
+      const rest = this.coins.slice(this.head).filter(c => !native.some(n => same(n.address, c.address)))
+      this.head = native.length; this.coins = [...native, ...rest]; this.pages = Number((j as { pages?: number }).pages ?? 1); this.more = this.page < this.pages
+      const cur = this.coin && this.coins.find(c => same(c.address, this.coin!.address)); if (cur) this.coin = cur; else if (!this.coin) this.coin = native[0] ?? null
     } catch { this.coinsError = 'Montra prices are not loading. Retrying.' }
     this.bump(); return this.coins
   }
+  private paging = false
+  async loadMore() {
+    if (this.paging || !this.more) return; this.paging = true
+    try {
+      const r = await fetch(`${this.cfg.api}/api/tokens?sort=${this.sort}&limit=100&page=${this.page + 1}`); if (!r.ok) throw new Error()
+      const j = await r.json(), add = this.list(j).filter(c => !this.coins.some(x => same(x.address, c.address)))
+      this.page++; this.pages = Number((j as { pages?: number }).pages ?? this.pages); this.more = this.page < this.pages; this.coins = [...this.coins, ...add]
+    } catch { /* the next scroll tries again */ } finally { this.paging = false; this.bump() }
+  }
+  async sortBy(x: Sort) { if (x === this.sort) return; this.sort = x; this.page = 1; this.head = 0; this.coins = []; this.bump(); await this.loadCoins() }
+
   async trades(a: Hex): Promise<Trade[]> { const r = await fetch(`${this.cfg.api}/api/tokens/${a.toLowerCase()}/trades?limit=40`); if (!r.ok) throw new Error(); return ((await r.json()).trades ?? []) as Trade[] }
   async holders(a: Hex): Promise<Holder[]> { const r = await fetch(`${this.cfg.api}/api/tokens/${a.toLowerCase()}/holders?limit=10`); if (!r.ok) throw new Error(); return ((await r.json()).holders ?? []) as Holder[] }
   get vaultAddrs() { const c = this.cfg?.contracts; return c ? [c.vault, c.adapter, c.gate].filter(Boolean).map(x => String(x).toLowerCase()) : [] }
