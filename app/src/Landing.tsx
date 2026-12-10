@@ -74,7 +74,7 @@ function How() {
 function Quantum() {
   return <section className="agent quantum">
     <div><h2>Private by default.<br />Post-quantum<br />by design.</h2>
-      <p>Most of crypto's privacy runs on BN254, an elliptic curve. On 6 December the Ethereum Foundation said it should be treated as insecure and told Tornado Cash users to withdraw. Sorien never used it. Every proof here is made from hashes alone, the direction Ethereum itself is now racing toward, and your phone makes each one in seconds.</p></div>
+      <p>Most crypto privacy runs on BN254, a curve the Ethereum Foundation now calls insecure. Sorien never used it. Every proof here is made from hashes alone, right on your phone.</p></div>
     <ul className="perm" aria-label="What Sorien's proofs rest on">
       <li className="no"><span>Elliptic curves</span><b>None</b></li><li className="no"><span>BN254</span><b>None</b></li><li className="no"><span>Trusted setup</span><b>None</b></li><li>Hashes<b>Only</b></li>
     </ul>
