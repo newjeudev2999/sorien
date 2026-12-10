@@ -29,21 +29,3 @@ jobs:
           print('real proof accepted:', rpc('eth_call', 'latest'))
           g = rpc('eth_estimateGas'); print('gas to check it, data included:', int(json.loads(g)['result'], 16) if 'result' in g else g)
           PY
-      - name: Largest transaction Elysium accepts (an empty throwaway key, so nothing can execute)
-        run: |
-          pip install -q eth-account==0.13.4
-          python3 - <<'PY'
-          import json, os, urllib.request
-          from eth_account import Account
-          rpc = 'https://rpc.elysium.kinetiq.xyz'
-          def call(m, p):
-              r = urllib.request.Request(rpc, json.dumps({'jsonrpc': '2.0', 'id': 1, 'method': m, 'params': p}).encode(), {'content-type': 'application/json'})
-              try: return json.loads(urllib.request.urlopen(r, timeout=60).read())
-              except Exception as e: return {'http': str(e)[:150]}
-          chain = int(call('eth_chainId', [])['result'], 16); gp = int(call('eth_gasPrice', [])['result'], 16)
-          acct = Account.create()
-          for kb in [94, 110, 116, 120, 124, 127, 128, 130, 136, 160]:
-              tx = {'to': '0x000000000000000000000000000000000000dEaD', 'value': 0, 'gas': 30_000_000, 'gasPrice': gp, 'nonce': 0, 'chainId': chain, 'data': os.urandom(kb * 1024)}
-              raw = acct.sign_transaction(tx).raw_transaction
-              print(kb, 'KB data,', len(raw), 'bytes signed:', json.dumps(call('eth_sendRawTransaction', ['0x' + raw.hex()]))[:160])
-          PY

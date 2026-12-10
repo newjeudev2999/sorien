@@ -45,7 +45,7 @@ export function createRelayer(o: Opts) {
     const u = (x: unknown) => typeof x === 'bigint' && x >= 0n && x < 2n ** 256n
     const p = b?.proof, e = b?.ext
     const ok = p && e && [p.root, ...(p.nullifiers ?? []), ...(p.commitments ?? []), e.amount, e.minOut, e.legPartial, e.deadline, e.relayFee, e.maxFeeBps].every(u)
-      && p.nullifiers?.length === 2 && p.commitments?.length === 2 && typeof p.proof === 'string' && /^0x[0-9a-f]{212864}$/i.test(p.proof) && [e.token, e.recipient, e.tokenOut, e.relayer].every((a: any) => isAddress(a, { strict: false }))
+      && p.nullifiers?.length === 2 && p.commitments?.length === 2 && typeof p.proof === 'string' && /^0x[0-9a-f]{173888}$/i.test(p.proof) && [e.token, e.recipient, e.tokenOut, e.relayer].every((a: any) => isAddress(a, { strict: false }))
       && [e.note0, e.note1, e.legNote].every((n: any) => typeof n === 'string' && /^0x([0-9a-f]{2}){0,1244}$/i.test(n))
     if (!ok) throw new Refuse(400, 'Malformed request')
     if (getAddress(e.relayer) !== getAddress(me)) throw new Refuse(400, 'This was made for another relayer')

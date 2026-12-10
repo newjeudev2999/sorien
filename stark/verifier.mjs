@@ -14,8 +14,9 @@ pragma solidity 0.8.28;
 /// @title StarkVerifier
 /// @notice Checks Sorien's proofs using only Keccak-256 and arithmetic. No elliptic curve, no pairing, no trusted setup.
 /// @dev    A STARK over the scalar field of BN254 (the field, not the curve): 4096 rows, 9 columns plus a mask,
-///         blow-up 64, FRI folding by 8, 36 queries and 21 bits of grinding. At the Johnson bound, which is proven,
-///         that is 36 * 2.99 + 21 = about 128 bits. The statement is described in stark/README.md.
+///         blow-up 64, FRI folding by 8, 29 queries and 22 bits of grinding. At the Johnson bound, which is proven,
+///         that is 29 * 2.99 + 22 = about 109 bits. Elysium refuses transactions over 95,000 bytes,
+///         so this is as many queries as a trade can carry. The statement is described in stark/README.md.
 ///         UNAUDITED. The proof system was written for this contract.
 contract StarkVerifier {
     uint256 private constant P = ${P};
@@ -24,7 +25,7 @@ contract StarkVerifier {
     uint256 private constant Z8I = ${h(pow(z8, P - 2n))}; // inverse of an 8th root of unity
     uint256 private constant Z8 = ${h(z8)};
     uint256 private constant INV8 = ${h(pow(8n, P - 2n))};
-    uint256 public constant PROOF_BYTES = 106432;
+    uint256 public constant PROOF_BYTES = 86944;
 ${M.flat().map((m, i) => `    uint256 private constant M${Math.floor(i / 3)}${i % 3} = ${m};`).join('\n')}
     uint256 private constant C0P5 = ${h(p5(c.C0[0]))};
     uint256 private constant C01 = ${c.C0[1]};
@@ -48,7 +49,7 @@ ${M.flat().map((m, i) => `    uint256 private constant M${Math.floor(i / 3)}${i 
             (st, ch[5]) = _next(st, proof, 153, 32);
             st = keccak256(abi.encodePacked(st, proof[185 * 32:193 * 32]));
             st = keccak256(abi.encodePacked(st, proof[193 * 32:194 * 32]));
-            if (uint256(st) >> 235 != 0) return false;
+            if (uint256(st) >> 234 != 0) return false;
             return _queries(proof, st, ch);
         }
     }
@@ -225,7 +226,7 @@ ${M.flat().map((m, i) => `    uint256 private constant M${Math.floor(i / 3)}${i 
     }
 
     // ---------------- are the committed values really low-degree, and do they match? ----------------
-    struct Ctx { uint256[6] ch; uint256 k0; uint256 k1; uint256 k2; uint256 g15; uint256[36] idx; uint256[144] v; uint256[144] inv; }
+    struct Ctx { uint256[6] ch; uint256 k0; uint256 k1; uint256 k2; uint256 g15; uint256[29] idx; uint256[116] v; uint256[116] inv; }
 
     function _queries(bytes calldata proof, bytes32 st, uint256[6] memory ch) private view returns (bool) {
         unchecked {
@@ -233,7 +234,7 @@ ${M.flat().map((m, i) => `    uint256 private constant M${Math.floor(i / 3)}${i 
             _claims(proof, c);
             _indices(c, st);
             if (!_invert(c)) return false;
-            for (uint256 q; q < 36; ++q) if (!_query(proof, 194 + 87 * q, q, c)) return false;
+            for (uint256 q; q < 29; ++q) if (!_query(proof, 194 + 87 * q, q, c)) return false;
             return true;
         }
     }
@@ -254,7 +255,7 @@ ${M.flat().map((m, i) => `    uint256 private constant M${Math.floor(i / 3)}${i 
     function _indices(Ctx memory c, bytes32 st) private pure {
         unchecked {
             uint256 z = c.ch[1]; uint256 zg = m(z, G); uint256 zb = m(z, pw2(G, 6));
-            for (uint256 q; q < 36; ++q) {
+            for (uint256 q; q < 29; ++q) {
                 uint256 i = uint256(keccak256(abi.encodePacked(st, q))) & 0x3ffff;
                 c.idx[q] = i;
                 uint256 x = _at(i & 0x7fff);
@@ -273,10 +274,10 @@ ${M.flat().map((m, i) => `    uint256 private constant M${Math.floor(i / 3)}${i 
     function _invert(Ctx memory c) private view returns (bool) {
         unchecked {
             uint256 run = 1;
-            for (uint256 i; i < 144; ++i) { c.inv[i] = run; run = m(run, c.v[i]); }
+            for (uint256 i; i < 116; ++i) { c.inv[i] = run; run = m(run, c.v[i]); }
             if (run == 0) return false;
             run = inv(run);
-            for (uint256 i = 144; i > 0;) { --i; c.inv[i] = m(run, c.inv[i]); run = m(run, c.v[i]); }
+            for (uint256 i = 116; i > 0;) { --i; c.inv[i] = m(run, c.inv[i]); run = m(run, c.v[i]); }
             return true;
         }
     }

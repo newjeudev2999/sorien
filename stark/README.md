@@ -27,7 +27,7 @@ nullifier  = H(H(commitment, nullKey), leafIndex)
 
 ## Settings
 
-4096 rows, 9 columns and one mask column. Blow-up 64, 36 queries, 21 bits of grinding, fold by 8 three times, Merkle caps of 32. We estimate about 128 bits of security at the proven (Johnson) bound. A proof is 106,432 bytes and takes about 6 seconds on a laptop.
+4096 rows, 9 columns and one mask column. Blow-up 64, 29 queries, 22 bits of grinding, fold by 8 three times, Merkle caps of 32. We estimate about 109 bits of security at the proven (Johnson) bound. More queries would not fit: Elysium, an Arbitrum chain, refuses transactions over 95,000 bytes, and a trade carries one proof plus three notes. A proof is 86,944 bytes.
 
 ## Files
 

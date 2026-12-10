@@ -54,7 +54,7 @@ async function main() {
   console.log('\nPrivate trading')
   let x = await act(a.owner, HYPE, buy(CAT, '0.5')); const q = await chain.quote(CAT, true, (pe('0.5') * 9950n) / 10000n)
   const r1 = await x.go(); const cats = await bal(a, CAT); assert.equal(cats, q); ok(`bought ${Math.round(Number(fe(cats)))} LONGCAT for 0.5 HYPE at the quoted price`)
-  const rc = await s.pub.getTransactionReceipt({ hash: r1.tx }); console.log(`      gas used: ${rc.gasUsed}, transaction size: ${((await s.pub.getTransaction({ hash: r1.tx })).input.length - 2) / 2} bytes`); assert((await s.pub.getTransaction({ hash: r1.tx })).input.length / 2 < 94_000)
+  const rc = await s.pub.getTransactionReceipt({ hash: r1.tx }); console.log(`      gas used: ${rc.gasUsed}, transaction size: ${((await s.pub.getTransaction({ hash: r1.tx })).input.length - 2) / 2} bytes`); assert((await s.pub.getTransaction({ hash: r1.tx })).input.length / 2 < 94_000) // Arbitrum sequencers refuse transactions over 95,000 bytes
   const tx = await s.pub.getTransaction({ hash: r1.tx }); const hay = (tx.input + json(rc.logs)).toLowerCase()
   assert(!hay.includes(s.w[1].account.address.slice(2).toLowerCase())); ok("the funder's wallet appears nowhere in the trade")
   await reverts(() => x.go(), /Spent/, 'the same trade cannot be sent twice')

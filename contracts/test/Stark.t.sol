@@ -59,7 +59,7 @@ contract StarkTest is Test {
     function test_wrongLength() public view {
         assertFalse(v.verify(bytes.concat(proof, hex"00"), pub));
         assertFalse(v.verify("", pub));
-        assertFalse(v.verify(new bytes(106432), pub));
+        assertFalse(v.verify(new bytes(86944), pub));
     }
 
     /// Any 32-byte word swapped for another value.
@@ -91,8 +91,8 @@ contract StarkTest is Test {
     function test_swappedQueries() public view {
         uint256 head = 194 * 32;
         uint256 each = 87 * 32;
-        for (uint256 a; a < 36; a += 5) {
-            uint256 b = (a + 1) % 36;
+        for (uint256 a; a < 29; a += 4) {
+            uint256 b = (a + 1) % 29;
             bytes memory p = proof;
             for (uint256 k; k < each; ++k) (p[head + a * each + k], p[head + b * each + k]) = (p[head + b * each + k], p[head + a * each + k]);
             assertFalse(v.verify(p, pub));
