@@ -131,7 +131,7 @@ function Trade({ coin }: { coin: Coin }) {
     <div className="chips">{buy ? ['0.05', '0.1', '0.25', '0.5'].map(x => <button key={x} onClick={() => setV(x)}>{x}</button>) : [25, 50, 75, 100].map(p => <button key={p} disabled={!held} onClick={() => setV(formatEther((held * BigInt(p)) / 100n))}>{p}%</button>)}</div>
     <dl><div><dt>You get about</dt><dd className="money">{qe || (out == null ? (wei ? '…' : '0') : `${amt(out)} ${buy ? coin.symbol : 'HYPE'}`)}</dd></div><div><dt>{buy && (s.info?.feeBps ?? 0n) > 0n ? 'Fees, including network' : buy ? 'Network fee' : 'Network fee, already taken off'}</dt><dd>{num(Number(formatEther(fees)))} HYPE</dd></div>
       <div><dt>Slippage</dt><dd className="seg">{[2, 5, 15].map(x => <button key={x} aria-pressed={x === slip} onClick={() => setSlip(x)}>{x}%</button>)}</dd></div></dl>
-    <button className="go" disabled={!!s.step || !wei || short_ || !out || s.info?.paused} onClick={() => a.go(() => store.trade(coin, buy, wei, slip), buy ? `Bought ${coin.symbol}. It is in your private balance.` : `Sold ${coin.symbol}. The HYPE is in your private balance.`)}>{s.step || (wei && short_ ? (buy ? 'Not enough HYPE' : `No ${coin.symbol} to sell`) : `${buy ? 'Buy' : 'Sell'} ${coin.symbol}`)}</button>
+    <button className="go" disabled={!!s.step || !wei || short_ || !out || s.info?.paused} onClick={() => a.go(() => store.trade(coin, buy, wei, slip), buy ? `Bought ${coin.symbol}. It is in your shielded balance.` : `Sold ${coin.symbol}. The HYPE is in your shielded balance.`)}>{s.step || (wei && short_ ? (buy ? 'Not enough HYPE' : `No ${coin.symbol} to sell`) : `${buy ? 'Buy' : 'Sell'} ${coin.symbol}`)}</button>
     {a.say}
   </div>
 }
@@ -145,7 +145,7 @@ function Wallet({ go }: { go: (t: (typeof TABS)[number]) => void }) {
   const leaving = s.tickets.filter(t => t.state === 'waiting').reduce((a, t) => a + Number(t.size), 0)
   const split = total > 0 ? cashUsd / total : 1
   return <div className="card ink wallet">
-    <div className="w-top"><small>Private balance</small>{k > 0 && <span className="w-k">HYPE {usd(k)}</span>}</div>
+    <div className="w-top"><small>Shielded balance</small>{k > 0 && <span className="w-k">HYPE {usd(k)}</span>}</div>
     <p className="w-total money">{k ? fiat(total) : `${amt(cash)} HYPE`}</p>
     <p className="w-sub"><span className="money">{amt(cash)} HYPE free to trade</span>{coinsUsd > 0 && moved !== 0 && <span className={moved > 0 ? 'up' : 'down'}>{moved > 0 ? '+' : '−'}{fiat(Math.abs(moved))} today</span>}</p>
     {rows.length > 0 && <><div className="w-split" aria-label={`${Math.round(split * 100)}% in HYPE`}><i style={{ width: `${split * 100}%` }} /><i style={{ width: `${(1 - split) * 100}%` }} /></div>
@@ -159,7 +159,7 @@ function Wallet({ go }: { go: (t: (typeof TABS)[number]) => void }) {
 function Holdings({ notes, title }: { notes?: typeof store.notes; title?: string }) {
   const s = useStore(), n = notes ?? s.notes
   const rows = useMemo(() => { const m = new Map<string, bigint>(); for (const x of n) m.set(x.token.toLowerCase(), (m.get(x.token.toLowerCase()) ?? 0n) + x.amount); return [...m].filter(([t]) => t !== HYPE.toLowerCase()) }, [n, s.v])
-  return <div className="hold"><p className="bal"><small>{title ?? 'Private balance'}</small><b className="money">{amt(s.balance(HYPE, n))} <i>HYPE</i></b></p>
+  return <div className="hold"><p className="bal"><small>{title ?? 'Shielded balance'}</small><b className="money">{amt(s.balance(HYPE, n))} <i>HYPE</i></b></p>
     {rows.length > 0 && <ul>{rows.map(([t, b]) => { const c = s.coins.find(c => same(c.address, t)); return <li key={t}><button className="row" onClick={() => { if (c) { store.coin = c; store.bump() } }}>{c ? <Pic c={c} /> : <span className="pic">?</span>}<span className="sym"><b>{c?.symbol ?? short(t)}</b><small className="money">{amt(b)}</small></span><span className="r"><b className="money">{c ? usd(Number(formatEther(b)) * c.priceUsd) : ''}</b></span></button></li> })}</ul>}</div>
 }
 
@@ -248,7 +248,7 @@ function Deposit() {
       <p>Send <b>{Number(formatEther(need)).toFixed(6)} HYPE</b> on Elysium to this address. The small extra covers gas.</p>
       <p className="addr">{box.address}</p><Copy text={box.address}>Copy address</Copy>
       <p className="note">This address is used once, for this deposit. People can see which wallet paid it, so don't send from a wallet you want kept apart.</p>
-      {box.balance >= w + fee ? <><p className="good note">{amt(box.balance)} HYPE arrived.</p><label className="field"><span>Transaction hash, if asked for it</span><span className="in"><input value={tx} onChange={e => setTx(e.target.value.trim())} placeholder="0x…" /></span></label><button className="go" disabled={!!s.step} onClick={() => a.go(() => store.enter(box.i, w, tx || undefined), 'It is in your private balance.')}>{s.step || `Bring ${size} HYPE in`}</button></> : <p className="note">Waiting for your HYPE. This updates by itself.</p>}
+      {box.balance >= w + fee ? <><p className="good note">{amt(box.balance)} HYPE arrived.</p><label className="field"><span>Transaction hash, if asked for it</span><span className="in"><input value={tx} onChange={e => setTx(e.target.value.trim())} placeholder="0x…" /></span></label><button className="go" disabled={!!s.step} onClick={() => a.go(() => store.enter(box.i, w, tx || undefined), 'It is in your shielded balance.')}>{s.step || `Bring ${size} HYPE in`}</button></> : <p className="note">Waiting for your HYPE. This updates by itself.</p>}
       {a.say}
       {box.balance > 0n && <details><summary>Take it back instead</summary><label className="field"><span>Send it to</span><span className="in"><input value={back} onChange={e => setBack(e.target.value.trim())} placeholder="0x…" /></span></label><button disabled={!!s.step || !isAddress(back)} onClick={() => a.go(() => store.refund(box.i, back as Hex), 'Sent back.')}>Take back {amt(box.balance)} HYPE</button></details>}</>}
   </div>

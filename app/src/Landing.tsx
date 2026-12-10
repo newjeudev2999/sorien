@@ -20,7 +20,7 @@ function Hero({ enter }: { enter: () => void }) {
       {gl ? <canvas ref={cv} className="rings" aria-hidden="true" /> : <div className="rings still" aria-hidden="true" />}
       <div className="stage-copy">
         <h1>Trade behind<br />the glass.</h1>
-        <div className="lede"><p>A private trading vault on Elysium. You buy and sell Montra coins from inside it, and the chain only ever sees the vault.</p>
+        <div className="lede"><p>The private trading terminal for Montra on Elysium. Trade any Montra coin, hold it and send it privately, with proofs built on hashes instead of BN254.</p>
           <div className="cta"><button className="go" onClick={enter}>Open Sorien</button></div></div>
       </div>
     </div>
@@ -71,6 +71,16 @@ function How() {
   </section>
 }
 
+function Quantum() {
+  return <section className="agent quantum">
+    <div><h2>Private by default.<br />Post-quantum by design.</h2>
+      <p>Most of crypto's privacy runs on BN254, an elliptic curve. On 6 December the Ethereum Foundation said it should be treated as insecure and told Tornado Cash users to withdraw. Sorien never used it. Every proof here is made from hashes alone, the direction Ethereum itself is now racing toward, and your phone makes each one in seconds.</p></div>
+    <ul className="perm" aria-label="What Sorien's proofs rest on">
+      <li className="no"><span>Elliptic curves</span><b>None</b></li><li className="no"><span>BN254</span><b>None</b></li><li className="no"><span>Trusted setup</span><b>None</b></li><li>Hashes<b>Only</b></li>
+    </ul>
+  </section>
+}
+
 function Agent() {
   return <section className="agent">
     <div><h2>Give an agent the wheel.<br />Keep the keys.</h2>
@@ -83,12 +93,13 @@ function Agent() {
 
 const FAQ: [string, (cap?: bigint) => React.ReactNode][] = [
   ['What does the chain actually see?', () => <>HYPE going into the vault in fixed sizes, the vault buying and selling coins, and withdrawals leaving together on the ferry. It doesn't see which deposit, trade or withdrawal is yours.</>],
-  ['What does it cost?', () => <>A 0.5% fee on each trade. The network fee is taken from the trade itself, so you never need gas in a wallet. There's no sign-up and no subscription.</>],
-  ['What if I lose my recovery key?', () => <>Then your balance is gone. Nobody can reset it, not even us, because nobody else ever has it. Save it somewhere safe as soon as you make an account.</>],
+  ['What does it cost?', () => <>There's no platform fee. Each trade pays its own network fee out of the trade itself, so you never need gas in a wallet. No sign-up, no subscription.</>],
+  ['What if I lose my phone?', () => <>Your account is a passkey. If it syncs through iCloud Keychain or Google Password Manager, any of your devices opens it. If the passkey itself is gone, so is the balance. Nobody can reset it, not even us, because nobody else ever has it.</>],
   ['Can you freeze or take my money?', () => <>No. We can pause new deposits and trades if something looks wrong, but we can't touch a balance or block a withdrawal.</>],
-  ['What if Sorien disappears?', () => <>The vault keeps running on Elysium without us. The code is open, so anyone can run the site and its relayer, and your recovery key still opens your balance.</>],
+  ['What if Sorien disappears?', () => <>The vault keeps running on Elysium without us. The code is open, so anyone can run the site and its relayer, and your passkey still opens your balance.</>],
   ['Why only 0.1, 0.5 or 1 HYPE at a time?', () => <>If everyone deposits the same sizes, a deposit can't be matched to a withdrawal by its amount. Odd amounts would give you away.</>],
-  ['Is it safe?', cap => <>The proofs use hashes only, with no elliptic curve and no trusted setup. But we wrote the proof system ourselves and nobody outside has audited it yet, so a bug could empty the vault. That's why the vault is capped{cap ? <> at {hype(cap)} HYPE today</> : ''}, and its hard limit can never be raised. Only put in what you can afford to lose.</>],
+  ['Is it safe?', cap => <>The proofs use hashes only, with no elliptic curve and no trusted setup. But we wrote the proof system ourselves and nobody outside has audited it yet, so a bug could empty the vault. So the vault holds at most {cap ? <>{hype(cap)} HYPE</> : 'a fixed amount'}, a limit set when it was deployed that nobody can raise, and only so much can leave in any hour. Only put in what you can afford to lose.</>],
+  ['Is Sorien post-quantum?', () => <>Its privacy is. The proofs use hashes only, and notes you send to someone else need both X25519 and ML-KEM, NIST's post-quantum standard, to open. The wallets on Elysium itself still use ECDSA, like every EVM chain, and that part is the chain's to upgrade.</>],
   ['Is the agent an AI?', () => <>Not yet. Today it's an auto-trader that follows the rules you set, like buying a dip, and it runs while the tab is open. It can never withdraw or send your money.</>],
 ]
 function Faq() {
@@ -103,7 +114,7 @@ export function Landing({ enter }: { enter: () => void }) {
   return <div className="landing">
     <header className="top"><a href="#" className="brand" aria-label="Sorien home"><Seal s={34} /><Wordmark h={20} /></a>
       <nav><a href="#how">How it works</a><a href="#faq">Questions</a><button className="go small" onClick={enter}>Open Sorien</button></nav></header>
-    <Hero enter={enter} /><How /><Agent /><Faq />
+    <Hero enter={enter} /><How /><Quantum /><Agent /><Faq />
     <End enter={enter} />
   </div>
 }

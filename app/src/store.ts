@@ -180,7 +180,7 @@ class Store {
     const top = notes.filter(n => same(n.token, token)).sort((a, b) => (a.amount > b.amount ? -1 : 1)).slice(0, 2), sum = top.reduce((t, n) => t + n.amount, 0n)
     if (all) { if (sum <= fee) throw new Error('What is left is less than the network fee'); action = { ...action, amount: sum - fee } }
     const inputs = all ? top : pickNotes(notes, token, action.amount + (same(token, HYPE) ? fee : 0n))
-    if (!inputs) throw new Error('Not enough in your private balance, counting the network fee')
+    if (!inputs) throw new Error('Not enough in your shielded balance, counting the network fee')
     say('Making the proof on your device')
     const { proof, ext } = await prove({ chainId: this.cfg.chainId, vault: this.cfg.contracts!.vault, signer, tree: this.chain!.tree, token, inputs, action, relayer: this.info.relayer, relayFee: fee }, this.prover)
     say(path === '/board' ? 'Boarding' : 'Sending')
