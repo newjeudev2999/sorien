@@ -61,8 +61,8 @@ export function createRelayer(o: Opts) {
       const waiting = new Map<string, number>(), { tickets, nextFerry } = await state.read()
       for (const t of tickets) if (t.state === 'waiting') waiting.set(String(t.ext.amount), (waiting.get(String(t.ext.amount)) ?? 0) + 1)
       const read = (f: any) => pub.readContract({ address: c.vault, abi: vaultAbi, functionName: f })
-      const [cap, exposure, feeBps, minRiders, ferries, paused] = await Promise.all(['cap', 'exposure', 'feeBps', 'minRiders', 'ferries', 'paused'].map(read))
-      return { relayer: me, fees: await fees(), nextFerry: nextFerry || now() + o.ferryEveryMs, waiting: Object.fromEntries(waiting), cap, exposure, feeBps, minRiders, ferries, paused }
+      const [cap, exposure, feeBps, minRiders, ferries, paused, flowRoom] = await Promise.all(['cap', 'exposure', 'feeBps', 'minRiders', 'ferries', 'paused', 'flowRoom'].map(read))
+      return { relayer: me, fees: await fees(), nextFerry: nextFerry || now() + o.ferryEveryMs, waiting: Object.fromEntries(waiting), cap, exposure, feeBps, minRiders, ferries, paused, flowRoom }
     },
     async 'POST /relay'(b) {
       const { proof, ext } = checkShape(b)
@@ -139,7 +139,11 @@ export function createRelayer(o: Opts) {
       for (let i = 0; i < crew.length;) {
         // Boats of at most 20, and never leave fewer than the minimum behind for the last one.
         const left = crew.length - i
-        const take = left <= 20 ? left : left - 20 >= min ? 20 : left - min
+        let take = left <= 20 ? left : left - 20 >= min ? 20 : left - min
+        // The vault's speed limit decides how many can leave this hour. The rest wait for the next ferry.
+        const room = await pub.readContract({ address: c.vault, abi: vaultAbi, functionName: 'flowRoom' }) as bigint
+        take = Math.min(take, Number(room / size))
+        if (take < min) break
         const boat = crew.slice(i, i + take); i += take
         if (boat.length < min) break
         // Shuffled, so the order people boarded does not show on chain.
@@ -160,7 +164,7 @@ export function createRelayer(o: Opts) {
   })
 
   const body = (req: IncomingMessage) => new Promise<string>((ok, no) => {
-    let s = ''; req.on('data', d => { s += d; if (s.length > 200_000) { no(new Refuse(413, 'Too big')); req.destroy() } }); req.on('end', () => ok(s)); req.on('error', no)
+    let s = ''; req.on('data', d => { s += d; if (s.length > 400_000) { no(new Refuse(413, 'Too big')); req.destroy() } }); req.on('end', () => ok(s)); req.on('error', no)
   })
   const handle = async (req: IncomingMessage, res: ServerResponse) => {
     const h = { 'access-control-allow-origin': o.origin ?? '*', 'access-control-allow-headers': 'content-type', 'content-type': 'application/json' }

@@ -9,7 +9,7 @@ export const vaultAbi = [
   { type: 'function', name: 'transact', stateMutability: 'nonpayable', inputs: [proof, EXT_TUPLE], outputs: [] },
   { type: 'function', name: 'checkIn', stateMutability: 'nonpayable', inputs: [{ name: 'pub', type: 'uint256[10]' }, { name: 'proof', type: 'bytes' }], outputs: [] },
   { type: 'function', name: 'ferry', stateMutability: 'nonpayable', inputs: [{ ...proof, type: 'tuple[]' }, { ...EXT_TUPLE, type: 'tuple[]' }], outputs: [] },
-  ...(['cap', 'exposure', 'feeBps', 'minRiders', 'ferries', 'root', 'nextIndex'] as const).map(n => ({ type: 'function', name: n, stateMutability: 'view', inputs: [], outputs: [{ type: 'uint256' }] }) as const),
+  ...(['cap', 'exposure', 'feeBps', 'minRiders', 'ferries', 'root', 'nextIndex', 'flowRoom', 'flowCap'] as const).map(n => ({ type: 'function', name: n, stateMutability: 'view', inputs: [], outputs: [{ type: 'uint256' }] }) as const),
   { type: 'function', name: 'paused', stateMutability: 'view', inputs: [], outputs: [{ type: 'bool' }] },
   { type: 'function', name: 'nullifierSpent', stateMutability: 'view', inputs: [{ name: 'n', type: 'uint256' }], outputs: [{ type: 'bool' }] },
   { type: 'event', name: 'NewCommitment', inputs: [{ name: 'commitment', type: 'uint256', indexed: true }, { name: 'index', type: 'uint256' }, { name: 'token', type: 'address' }, { name: 'amount', type: 'uint256' }, { name: 'note', type: 'bytes' }] },
@@ -17,6 +17,7 @@ export const vaultAbi = [
   ...['Paused', 'OverCap', 'UnknownRoot', 'Spent', 'InvalidProof', 'BadExtData', 'Expired', 'BadAmount', 'SendFailed'].map(name => ({ type: 'error', name, inputs: [] }) as const),
   { type: 'error', name: 'TooLittle', inputs: [{ name: 'got', type: 'uint256' }, { name: 'minOut', type: 'uint256' }] },
   { type: 'error', name: 'TooFewRiders', inputs: [{ name: 'riders', type: 'uint256' }] },
+  { type: 'error', name: 'TooFast', inputs: [{ name: 'roomNow', type: 'uint256' }] },
 ] as const
 export const gateAbi = [
   { type: 'function', name: 'boxAddress', stateMutability: 'view', inputs: [{ name: 'p', type: 'uint256' }, { name: 'r', type: 'address' }], outputs: [{ type: 'address' }] },

@@ -10,7 +10,7 @@ export type Trade = { id: number; t: number; txHash: string; sender: string; isB
 export type Holder = { address: string; balance: string; pct: number; isCreator: boolean }
 export type Candle = { t: number; open: string; high: string; low: string; close: string }
 type Config = { chainId: number; rpc: string; api: string; relayer: string | null; contracts: Contracts | null }
-export type Info = { relayer: Hex; fees: { trade: bigint; enter: bigint; ride: bigint }; nextFerry: number; waiting: Record<string, number>; cap: bigint; exposure: bigint; feeBps: bigint; minRiders: bigint; ferries: bigint; paused: boolean }
+export type Info = { relayer: Hex; fees: { trade: bigint; enter: bigint; ride: bigint }; nextFerry: number; waiting: Record<string, number>; cap: bigint; exposure: bigint; feeBps: bigint; minRiders: bigint; ferries: bigint; paused: boolean; flowRoom?: bigint }
 export type Ticket = { id: string; size: string; to: Hex; nullifiers: string[]; state: 'waiting' | 'left' | 'gone' }
 export type Rules = { coin: Hex; symbol: string; dip: number; spend: string; times: number; profit: number; stop: number; ref: number; bought: number; entries: number[]; on: boolean }
 export type Sort = 'trending' | 'volume' | 'new' | 'gainers' | 'losers' | 'mcap'
@@ -300,6 +300,7 @@ class Store {
 const ERR: Record<string, string> = {
   TooLittle: 'The price moved too much. Try again or allow more slippage.', Spent: 'That balance was just used. Wait for it to update.', Paused: 'Trading is paused. You can still withdraw.',
   OverCap: 'The vault is full right now. Your deposit is safe at its address and you can take it back.', Expired: 'That took too long and expired. Nothing was spent.',
+  TooFast: 'The vault lets only so much leave each hour, to keep everyone safe. Try a smaller amount, or the same again in a little while. Nothing was spent.',
 }
 export const store = new Store()
 export const useStore = () => { useSyncExternalStore(store.subscribe, () => store.v); return store }

@@ -27,7 +27,7 @@ nullifier  = H(H(commitment, nullKey), leafIndex)
 
 ## Settings
 
-4096 rows, 9 columns and one mask column. Blow-up 64, 27 queries, 20 bits of grinding, fold by 8 three times, Merkle caps of 32. We estimate about 100 bits of security at the proven (Johnson) bound. A proof is 81,376 bytes and takes about 5 seconds on a laptop.
+4096 rows, 9 columns and one mask column. Blow-up 64, 36 queries, 21 bits of grinding, fold by 8 three times, Merkle caps of 32. We estimate about 128 bits of security at the proven (Johnson) bound. A proof is 106,432 bytes and takes about 6 seconds on a laptop.
 
 ## Files
 

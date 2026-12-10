@@ -19,11 +19,12 @@ contract Deploy is Script {
         MontraAdapter adapter = new MontraAdapter(IMontraRegistry(registry));
         SorienVault vault = new SorienVault(
             IVerifier(_verifier()), IAdapter(address(adapter)), owner,
-            vm.envOr("HARD_CAP", uint256(200 ether)), vm.envOr("CAP", uint256(25 ether)), chunks
+            vm.envOr("HARD_CAP", uint256(200 ether)), vm.envOr("CAP", uint256(25 ether)),
+            vm.envOr("FLOW_FLOOR", uint256(5 ether)), chunks
         );
         SorienGate gate = new SorienGate(IVaultDeposit(address(vault)), owner, relayer);
         vault.setGate(address(gate));
-        vault.configure(vm.envOr("CAP", uint256(25 ether)), false, 50, owner, vm.envOr("MIN_RIDERS", uint256(5)));
+        vault.configure(vm.envOr("CAP", uint256(25 ether)), false, vm.envOr("FEE_BPS", uint256(0)), owner, vm.envOr("MIN_RIDERS", uint256(5)));
         vm.stopBroadcast();
         console.log("DEPLOYED vault", address(vault));
         console.log("DEPLOYED gate", address(gate));

@@ -26,7 +26,7 @@ export async function stack(port = 8599, relayPort = 8787, extra: object = {}) {
     const sim = await pub.simulateContract({ account: w[0].account, address: montra, abi: M.abi, functionName: 'launch', args: [s], value: parseEther('200') })
     await pub.waitForTransactionReceipt({ hash: await w[0].writeContract(sim.request as never) }); coins.push(sim.result as Hex)
   }
-  const out = execSync(`forge script script/Deploy.s.sol --rpc-url ${rpc} --broadcast --slow --offline --use ${process.env.SOLC ?? '0.8.28'}`, { cwd: ROOT + 'contracts', encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, DEPLOYER_PRIVATE_KEY: K[0], RELAYER: w[2].account.address, REGISTRY: montra, MIN_RIDERS: '3', CAP: String(parseEther('12')) } })
+  const out = execSync(`forge script script/Deploy.s.sol --rpc-url ${rpc} --broadcast --slow --offline --use ${process.env.SOLC ?? '0.8.28'}`, { cwd: ROOT + 'contracts', encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, DEPLOYER_PRIVATE_KEY: K[0], RELAYER: w[2].account.address, REGISTRY: montra, MIN_RIDERS: '3', FEE_BPS: '50', CAP: String(parseEther('12')) } })
   const d = Object.fromEntries([...out.matchAll(/DEPLOYED (\w+) (0x\w{40})/g)].map(m => [m[1], m[2]])) as Record<string, Hex>
   const c = { vault: d.vault, gate: d.gate, adapter: d.adapter, deployBlock: 0 }
   const file = `/tmp/sorien-tickets-${port}.json`; rmSync(file, { force: true })

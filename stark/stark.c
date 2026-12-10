@@ -64,14 +64,14 @@ static void keccak(u8 *out, const u8 *in, u32 len) {
 #define TC 10
 #define QC 6
 #define QM 3500
-#define Q 27
-#define GRIND 20
+#define Q 36
+#define GRIND 21
 #define CAP 32
 static F CC[195], MM[9], g, w18, SH, tw[NR], itw[NR], tw15[1 << 15];
 static F T[TC][NR], TV[TC][NR], H[QC][NR], Hc[1 << 15], f[3][NR], buf[TC][NR];
 static u8 tt[2 * ND * 32], qt[2 * ND * 32], ft0[2 * 32768 * 32], ft1[2 * 4096 * 32], ft2[2 * 512 * 32];
 static F lay0[ND], lay1[32768], lay2[4096];
-u8 IN[32 * 80], OUT[32 * 3000];
+u8 IN[32 * 80], OUT[32 * 3400];
 u8 *in_ptr(void) { return IN; } u8 *out_ptr(void) { return OUT; }
 static int ready;
 static void init(void) {
@@ -285,7 +285,7 @@ int prove(int force) {
     u8 *t = l == 1 ? ft1 : ft2; layer(t, v, 1 << (lg - 3)); memcpy(OUT + 32 * o, t + 32 * CAP, 32 * CAP); absorb(OUT + 32 * o, 32 * CAP); o += CAP; be = chal();
   }
   int fo = o; for (int i = 0; i < 8; i++) { F r = ZERO; for (int j = 7; j >= 0; j--) r = add(mul(r, be), f[2][8*i+j]); o = put(r, o); } absorb(OUT + 32 * fo, 256);
-  u8 gb[64], h[32]; memcpy(gb, st, 32); memset(gb + 32, 0, 32); for (u32 i = 0;; i++) { gb[60] = i >> 24; gb[61] = i >> 16; gb[62] = i >> 8; gb[63] = i; keccak(h, gb, 64); if (!h[0] && !h[1] && h[2] < 16) break; }
+  u8 gb[64], h[32]; memcpy(gb, st, 32); memset(gb + 32, 0, 32); for (u32 i = 0;; i++) { gb[60] = i >> 24; gb[61] = i >> 16; gb[62] = i >> 8; gb[63] = i; keccak(h, gb, 64); if (!h[0] && !h[1] && h[2] < 8) break; }
   memcpy(OUT + 32 * o, gb + 32, 32); o++; memcpy(st, h, 32);
   for (int q = 0; q < Q; q++) {
     memcpy(gb, st, 32); memset(gb + 32, 0, 32); gb[63] = q; keccak(h, gb, 64); int i = ((h[29] & 3) << 16) | h[30] << 8 | h[31]; F x = mul(SH, pw(w18, i));

@@ -27,9 +27,10 @@ contract SorienTest is Test {
     MockMontra m; MockCoin cat; MontraAdapter ad; SorienVault v; SorienGate g; address H;
     uint256 n = 100;
 
-    function _deploy(IVerifier ver) internal {
+    function _deploy(IVerifier ver) internal { _deploy(ver, 20 ether); }
+    function _deploy(IVerifier ver, uint256 floor) internal {
         uint256[] memory c = new uint256[](3); c[0] = 0.1 ether; c[1] = 0.5 ether; c[2] = 1 ether;
-        v = new SorienVault(ver, IAdapter(address(ad)), owner, 20 ether, 5 ether, c);
+        v = new SorienVault(ver, IAdapter(address(ad)), owner, 20 ether, 5 ether, floor, c);
         g = new SorienGate(IVaultDeposit(address(v)), owner, op);
         vm.startPrank(owner); v.setGate(address(g)); v.configure(5 ether, false, 50, owner, 3); vm.stopPrank();
     }
@@ -156,4 +157,34 @@ contract SorienTest is Test {
         bad.take(v, alice); assertEq(alice.balance, 0.5 ether); assertEq(v.unclaimed(address(bad)), 0);
     }
     receive() external payable {}
+
+    // ---- speed limit ----
+    function test_speedLimitStopsADrain() public {
+        _deploy(new Yes(), 1 ether);
+        for (uint256 i; i < 5; ++i) _in(1 ether); // a quarter of 5 is 1.25 an hour
+        v.transact(_p(), _out(1 ether, alice));
+        SorienVault.Proof memory p = _p(); SorienVault.ExtData memory e = _out(1 ether, alice);
+        vm.expectRevert(); v.transact(p, e);
+        vm.warp(block.timestamp + 1 hours); v.transact(p, e); // refilled
+    }
+    function test_speedLimitCountsBuysAndSellsGiveItBack() public {
+        _deploy(new Yes(), 1 ether);
+        for (uint256 i; i < 5; ++i) _in(1 ether);
+        v.transact(_p(), _buy(1 ether));
+        SorienVault.Proof memory p = _p(); SorienVault.ExtData memory e = _buy(1 ether);
+        vm.expectRevert(); v.transact(p, e);
+        SorienVault.ExtData memory s = _buy(0); s.token = address(cat); s.tokenOut = H; s.amount = cat.balanceOf(address(v)); s.relayFee = 0.001 ether;
+        v.transact(_p(), s); // the HYPE came back
+        v.transact(p, e);
+    }
+    function test_floorAlwaysLetsSomethingOut() public {
+        _deploy(new Yes(), 1 ether);
+        _in(1 ether); // a quarter is tiny, the floor still lets a whole withdrawal through
+        v.transact(_p(), _out(0.9 ether, alice));
+        assertEq(v.flowCap(), 1 ether);
+    }
+    function test_floorCannotBeZero() public {
+        uint256[] memory c = new uint256[](1); c[0] = 1 ether;
+        vm.expectRevert(SorienVault.BadAmount.selector); new SorienVault(new Yes(), IAdapter(address(ad)), owner, 20 ether, 5 ether, 0, c);
+    }
 }

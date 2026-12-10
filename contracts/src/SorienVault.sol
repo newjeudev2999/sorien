@@ -65,6 +65,9 @@ contract SorienVault is Ownable2Step, ReentrancyGuard {
     IAdapter public immutable adapter;
     /// @notice No deposit can take the vault's exposure above this. Fixed at deployment, so nobody can raise it.
     uint256 public immutable HARD_CAP;
+    /// @notice HYPE that may always leave per hour, however small the vault is. Fixed at deployment, so the owner
+    ///         can never use the speed limit to hold withdrawals back.
+    uint256 public immutable FLOW_FLOOR;
 
     address public gate;
     uint256 public cap;
@@ -94,6 +97,11 @@ contract SorienVault is Ownable2Step, ReentrancyGuard {
     mapping(address => uint256) public unclaimed;
     uint256 public ferries;
 
+    /// @notice Speed limit on HYPE leaving: withdrawals and buys use it up, sells give it back, and it refills
+    ///         over an hour. If a proof is ever forged, only a slice can go before anyone can react.
+    uint256 public flowUsed;
+    uint256 public flowAt;
+
     event NewCommitment(uint256 indexed commitment, uint256 index, address token, uint256 amount, bytes note);
     event NewNullifier(uint256 indexed nullifier);
     event Trade(address indexed tokenIn, address indexed tokenOut, uint256 amountIn, uint256 amountOut);
@@ -114,13 +122,22 @@ contract SorienVault is Ownable2Step, ReentrancyGuard {
     error TooFewRiders(uint256 riders);
     error TreeFull();
     error SendFailed();
+    error TooFast(uint256 roomNow);
 
-    constructor(IVerifier verifier_, IAdapter adapter_, address owner_, uint256 hardCap, uint256 cap_, uint256[] memory chunks)
-        Ownable(owner_)
-    {
+    constructor(
+        IVerifier verifier_,
+        IAdapter adapter_,
+        address owner_,
+        uint256 hardCap,
+        uint256 cap_,
+        uint256 flowFloor,
+        uint256[] memory chunks
+    ) Ownable(owner_) {
         verifier = verifier_;
         adapter = adapter_;
         HARD_CAP = hardCap;
+        if (flowFloor == 0) revert BadAmount();
+        FLOW_FLOOR = flowFloor;
         if (cap_ > hardCap) revert OverCap();
         cap = cap_;
         feeTo = owner_;
@@ -141,6 +158,19 @@ contract SorienVault is Ownable2Step, ReentrancyGuard {
     /// @notice HYPE held plus what was paid for the coins held. This is what the cap limits.
     function exposure() public view returns (uint256) {
         return address(this).balance + totalInvested;
+    }
+
+    /// @notice How much HYPE may leave per hour: a quarter of the vault, or the floor if that is more.
+    function flowCap() public view returns (uint256) {
+        uint256 q = exposure() / 4;
+        return q > FLOW_FLOOR ? q : FLOW_FLOOR;
+    }
+
+    /// @notice How much HYPE can leave right now.
+    function flowRoom() external view returns (uint256) {
+        uint256 c = flowCap();
+        uint256 u = _used(c);
+        return c > u ? c - u : 0;
     }
 
     // ---------- in ----------
@@ -246,6 +276,7 @@ contract SorienVault is Ownable2Step, ReentrancyGuard {
         uint256 got;
         uint256 fee;
         if (e.token == HYPE) {
+            _flowOut(e.amount);
             fee = (e.amount * bps) / 10_000;
             uint256 before = IERC20(e.tokenOut).balanceOf(address(this));
             adapter.buy{value: e.amount - fee}(e.tokenOut, e.minOut, e.deadline);
@@ -261,6 +292,7 @@ contract SorienVault is Ownable2Step, ReentrancyGuard {
             fee = (gross * bps) / 10_000;
             if (gross < fee + e.relayFee) revert TooLittle(gross, fee + e.relayFee);
             got = gross - fee - e.relayFee;
+            _flowIn(gross);
         }
         if (got == 0 || got < e.minOut) revert TooLittle(got, e.minOut);
         if (got > type(uint128).max) revert BadAmount();
@@ -273,12 +305,13 @@ contract SorienVault is Ownable2Step, ReentrancyGuard {
     function _withdraw(ExtData calldata e, bool strict) private {
         if (e.amount != 0) {
             if (e.token == HYPE) {
+                _flowOut(e.amount);
                 if (!_send(e.recipient, e.amount, strict ? gasleft() : 50_000)) {
                     if (strict) revert SendFailed();
                     unclaimed[e.recipient] += e.amount;
                 }
             } else {
-                _divest(e.token, e.amount);
+                _flowOut(_divest(e.token, e.amount)); // a coin counts at what the vault paid for it
                 IERC20(e.token).safeTransfer(e.recipient, e.amount);
             }
         }
@@ -286,10 +319,30 @@ contract SorienVault is Ownable2Step, ReentrancyGuard {
     }
 
     /// @dev Removes a coin's cost in proportion to how much of the vault's holding is leaving.
-    function _divest(address token, uint256 amount) private {
-        uint256 cost = (invested[token] * amount) / IERC20(token).balanceOf(address(this));
+    function _divest(address token, uint256 amount) private returns (uint256 cost) {
+        cost = (invested[token] * amount) / IERC20(token).balanceOf(address(this));
         invested[token] -= cost;
         totalInvested -= cost;
+    }
+
+    /// @dev What is still counted as used, after refilling at a full cap per hour.
+    function _used(uint256 c) private view returns (uint256) {
+        uint256 back = ((block.timestamp - flowAt) * c) / 1 hours;
+        return flowUsed > back ? flowUsed - back : 0;
+    }
+
+    function _flowOut(uint256 amount) private {
+        uint256 c = flowCap();
+        uint256 u = _used(c);
+        if (u + amount > c) revert TooFast(c > u ? c - u : 0);
+        flowUsed = u + amount;
+        flowAt = block.timestamp;
+    }
+
+    function _flowIn(uint256 amount) private {
+        uint256 u = _used(flowCap());
+        flowUsed = u > amount ? u - amount : 0;
+        flowAt = block.timestamp;
     }
 
     function _payRelayer(ExtData calldata e) private {
