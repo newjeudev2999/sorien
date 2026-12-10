@@ -203,3 +203,23 @@ button,input{font:inherit;color:inherit}button{cursor:pointer;border:0;backgroun
 .sorts{display:flex;justify-content:space-between;gap:0;overflow-x:auto;margin:0 -.2rem;flex:none}.sorts button{flex:none;height:1.7rem;padding:0 .42rem;border-radius:999px;background:none;color:var(--soft);font-size:.74rem;display:inline-flex;align-items:center}
 .sorts button[aria-selected=true]{background:var(--ink);color:var(--glass)}.sorts button:hover:not([aria-selected=true]){background:var(--paper)}
 .coins .note.more{color:var(--faint);font-size:.8rem;padding:.8rem .6rem}
+
+/* dark mode, inside the terminal only */
+.app{color:var(--ink)}
+.app>header .mode{margin-left:auto;width:2.4rem;height:2.4rem;padding:0;display:grid;place-items:center;background:none;box-shadow:inset 0 0 0 1px var(--line2);border-radius:999px}
+.app>header .mode:hover:not(:disabled){background:var(--paper)}.mode svg{width:1.05rem;height:1.05rem;fill:none;stroke:var(--ink);stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+html.dark{color-scheme:dark;background:#120a0e}
+html.dark .app{--glass:#120a0e;--paper:#21151b;--line:#2a1d23;--line2:#3a2a32;--ink:#f0e9ec;--soft:#b6a6ae;--faint:#86767e;--blush:#43202f;--up:#4fd197;--down:#ff7a96}
+html.dark .app .brand svg:first-child path{fill:#1a0f14}
+html.dark .mid{background:#1a1015}
+html.dark .card.ink,html.dark .side>.card.ink{background:#241820;color:#f0e9ec}
+html.dark .wallet .two button:first-child{background:#f0e9ec!important;color:#1a0f14}
+html.dark .wallet .w-split i:first-child{background:#f0e9ec}html.dark .w-legend .a{background:#f0e9ec}
+html.dark .go{color:#1a0f14}
+html.dark .hbar i:nth-child(n+2){background:#cdbec5}html.dark .hbar i:nth-child(n+4){background:#8f7f87}html.dark .hbar i:nth-child(n+7){background:#5c4c54}
+html.dark .chg.up,html.dark .chg.upc{background:rgba(79,209,151,.14)}html.dark .chg.down{background:rgba(255,122,150,.14)}
+html.dark .plot-wrap .mark{opacity:.06}
+html.dark .trace{background:#1f2a24}html.dark .trace.t1{background:#2f2817}html.dark .trace .bad,html.dark .danger{color:#ff9ab0}
+:where(html.dark .app) button:hover:not(:disabled){background:var(--line2)}
+html.dark .chg.up{color:#4fd197}html.dark .chg.down{color:#ff7a96}
+html.dark .w-sub .down{color:#ff9ab0}

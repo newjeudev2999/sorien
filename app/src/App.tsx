@@ -48,25 +48,33 @@ const bus = new EventTarget()
 type Fresh = { coin: string; trades: Trade[] }
 const SECS: Record<string, number> = { '1m': 60, '5m': 300, '15m': 900, '1h': 3600, '4h': 14400, '1d': 86400 }
 
+/** Dark or light inside the terminal. Starts from the device's setting until you pick one. */
+const theme = {
+  get(): boolean { try { const v = localStorage.getItem('sorien.theme'); return v ? v === 'dark' : matchMedia('(prefers-color-scheme: dark)').matches } catch { return false } },
+  set(d: boolean) { try { localStorage.setItem('sorien.theme', d ? 'dark' : 'light') } catch { /* private mode */ } document.documentElement.classList.toggle('dark', d); bus.dispatchEvent(new Event('theme')) },
+}
+function useDark() { const [d, set] = useState(theme.get); useEffect(() => { const f = () => set(theme.get()); bus.addEventListener('theme', f); return () => bus.removeEventListener('theme', f) }, []); return d }
+
 const IVS = ['1m', '5m', '15m', '1h', '4h', '1d']
 type Bar = { o: number; h: number; l: number; c: number; v: number }
 function Chart({ coin }: { coin: Coin }) {
-  const box = useRef<HTMLDivElement>(null), [iv, setIv] = useState('1m'), first = useRef<number | null>(null), [msg, setMsg] = useState(''), [leg, setLeg] = useState<Bar | null>(null), last = useRef<Bar | null>(null)
+  const box = useRef<HTMLDivElement>(null), dk = useDark(), [iv, setIv] = useState('1m'), first = useRef<number | null>(null), [msg, setMsg] = useState(''), [leg, setLeg] = useState<Bar | null>(null), last = useRef<Bar | null>(null)
   useEffect(() => {
     const el = box.current!; let live = true
+    const INK = dk ? '#f0e9ec' : '#1a0f14', inkA = (a: number) => dk ? `rgba(240,233,236,${a})` : `rgba(26,15,20,${a})`, UPV = inkA(dk ? .18 : .13), DNV = dk ? 'rgba(247,141,177,.45)' : 'rgba(247,141,177,.35)'
     // One number of decimals for the whole axis, picked from the coin's price.
     const p0 = coin.priceUsd > 0 ? coin.priceUsd : 1, dp = p0 >= 1 ? 2 : Math.min(14, Math.floor(-Math.log10(p0)) + 3)
     const ch = createChart(el, {
       autoSize: true,
-      layout: { background: { type: ColorType.Solid, color: 'transparent' }, textColor: '#9a8a92', fontFamily: 'Funnel Sans Variable', fontSize: 11, attributionLogo: false },
-      grid: { vertLines: { visible: false }, horzLines: { color: 'rgba(26,15,20,.05)' } },
-      crosshair: { mode: CrosshairMode.Normal, vertLine: { color: 'rgba(26,15,20,.22)', width: 1, style: LineStyle.Dashed, labelBackgroundColor: '#1a0f14' }, horzLine: { color: 'rgba(26,15,20,.22)', width: 1, style: LineStyle.Dashed, labelBackgroundColor: '#1a0f14' } },
+      layout: { background: { type: ColorType.Solid, color: 'transparent' }, textColor: dk ? '#8f7f87' : '#9a8a92', fontFamily: 'Funnel Sans Variable', fontSize: 11, attributionLogo: false },
+      grid: { vertLines: { visible: false }, horzLines: { color: inkA(.05) } },
+      crosshair: { mode: CrosshairMode.Normal, vertLine: { color: inkA(.22), width: 1, style: LineStyle.Dashed, labelBackgroundColor: dk ? '#3a2b32' : '#1a0f14' }, horzLine: { color: inkA(.22), width: 1, style: LineStyle.Dashed, labelBackgroundColor: dk ? '#3a2b32' : '#1a0f14' } },
       rightPriceScale: { borderVisible: false, scaleMargins: { top: .1, bottom: .24 } },
       timeScale: { borderVisible: false, timeVisible: true, barSpacing: 11, minBarSpacing: 4, rightOffset: 4 },
       handleScale: { axisPressedMouseMove: { time: true, price: false } },
     })
     // One ink line over a pink wash, like the brand's glass.
-    const ser = ch.addAreaSeries({ lineColor: '#1a0f14', lineWidth: 2, topColor: 'rgba(247,141,177,.42)', bottomColor: 'rgba(247,141,177,0)', crosshairMarkerRadius: 4.5, crosshairMarkerBorderColor: '#fff', crosshairMarkerBackgroundColor: '#1a0f14', lineType: LineType.Simple, priceLineColor: '#f27aa3', priceLineStyle: LineStyle.Dotted, priceFormat: { type: 'custom', formatter: (n: number) => n.toFixed(dp), minMove: 1e-14 } })
+    const ser = ch.addAreaSeries({ lineColor: INK, lineWidth: 2, topColor: dk ? 'rgba(247,141,177,.32)' : 'rgba(247,141,177,.42)', bottomColor: 'rgba(247,141,177,0)', crosshairMarkerRadius: 4.5, crosshairMarkerBorderColor: dk ? '#1c1217' : '#fff', crosshairMarkerBackgroundColor: INK, lineType: LineType.Simple, priceLineColor: '#f27aa3', priceLineStyle: LineStyle.Dotted, priceFormat: { type: 'custom', formatter: (n: number) => n.toFixed(dp), minMove: 1e-14 } })
     const vol = ch.addHistogramSeries({ priceScaleId: 'v', priceFormat: { type: 'volume' }, lastValueVisible: false, priceLineVisible: false })
     ch.priceScale('v').applyOptions({ scaleMargins: { top: .82, bottom: 0 } })
     const bars = new Map<number, Bar>()
@@ -81,7 +89,7 @@ function Chart({ coin }: { coin: Coin }) {
         if (!p || time < lastT) continue
         const b = bars.get(time) ?? { o: last.current?.c ?? p, h: p, l: p, c: p, v: 0 }
         b.h = Math.max(b.h, p); b.l = Math.min(b.l, p); b.c = p; b.v += v; bars.set(time, b); last.current = b
-        ser.update({ time: time as never, value: p }); vol.update({ time: time as never, value: b.v, color: b.c >= b.o ? 'rgba(26,15,20,.13)' : 'rgba(247,141,177,.35)' })
+        ser.update({ time: time as never, value: p }); vol.update({ time: time as never, value: b.v, color: b.c >= b.o ? UPV : DNV })
       }
       if (!hover) setLeg({ ...last.current! })
     }
@@ -92,14 +100,14 @@ function Chart({ coin }: { coin: Coin }) {
         const rows = c.map(x => ({ time: Math.floor(x.t / 1000), o: +x.open * k, h: +x.high * k, l: +x.low * k, c: +x.close * k, v: (Number((x as { volumeQuote?: string }).volumeQuote ?? 0) / 1e18) * k })) // volume comes in HYPE's smallest unit
         bars.clear(); for (const r of rows) bars.set(r.time, r)
         ser.setData(rows.map(r => ({ time: r.time as never, value: r.c })))
-        vol.setData(rows.map(r => ({ time: r.time as never, value: r.v, color: r.c >= r.o ? 'rgba(26,15,20,.13)' : 'rgba(247,141,177,.35)' })))
+        vol.setData(rows.map(r => ({ time: r.time as never, value: r.v, color: r.c >= r.o ? UPV : DNV })))
         first.current = rows[0]?.c ?? null; last.current = rows.at(-1) ?? null; setLeg(l => l ?? last.current)
         setMsg(c.length ? '' : 'No trades in this range yet'); if (fit) ch.timeScale().scrollToRealTime()
       } catch { if (live) setMsg('The chart is not loading. Retrying.') }
     }
     void load(true); const t = setInterval(() => void load(false), iv === '1m' ? 30_000 : 60_000)
     return () => { live = false; clearInterval(t); bus.removeEventListener('fresh', onFresh); ch.remove() }
-  }, [coin.address, iv])
+  }, [coin.address, iv, dk])
   return <div className="chart">
     <div className="chart-top">
       <div className="seg ivs" role="group" aria-label="Candle size">{IVS.map(x => <button key={x} aria-pressed={x === iv} onClick={() => setIv(x)}>{x}</button>)}</div>
@@ -313,12 +321,12 @@ void store.start()
 export default Terminal
 function Terminal() {
   const s = useStore(), [t, setT] = useState<(typeof TABS)[number]>('Trade'), [list, setList] = useState(false); tab = setT
-  const c = s.coin
-  // Hide numbers: every balance goes behind frosted glass until you hover or press it.
+  const c = s.coin, dark = useDark()
+  useEffect(() => { document.documentElement.classList.toggle('dark', dark); return () => document.documentElement.classList.remove('dark') }, [dark])
   return <div className="app">
     <header><a className="brand" href="#home" aria-label="Sorien home"><Seal s={32} /><Wordmark h={17} /></a>
       <nav aria-label="Sections">{s.seed && TABS.map(x => <button key={x} aria-current={x === t ? 'page' : undefined} onClick={() => setT(x)}>{x}</button>)}</nav>
-      
+      <button className="mode" aria-pressed={dark} aria-label={dark ? 'Light mode' : 'Dark mode'} title={dark ? 'Light mode' : 'Dark mode'} onClick={() => theme.set(!dark)}><svg viewBox="0 0 24 24" aria-hidden="true">{dark ? <><circle cx="12" cy="12" r="4.2" /><path d="M12 2.5v2.2M12 19.3v2.2M2.5 12h2.2M19.3 12h2.2M5.3 5.3l1.6 1.6M17.1 17.1l1.6 1.6M5.3 18.7l1.6-1.6M17.1 6.9l1.6-1.6" /></> : <path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5Z" />}</svg></button>
     </header>
     {s.syncError && <p className="note bad banner">{s.syncError}</p>}
     <main className={list ? 'listing' : ''}>
