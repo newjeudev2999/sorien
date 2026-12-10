@@ -1,5 +1,5 @@
 name: Deploy to Elysium
-on: { workflow_dispatch: { inputs: { relayer: { description: "Relayer wallet address", default: "0xd950f12cb5b8e1d23a69d807ea85536084e8bccc" }, hard_cap: { description: "Hard limit in HYPE, fixed forever", default: "500" }, cap: { description: "Vault limit in HYPE, up to the hard limit", default: "500" }, min_riders: { description: "People needed for a ferry", default: "3" } } } }
+on: { workflow_dispatch: { inputs: { relayer: { description: "Relayer wallet address", default: "0xd950f12cb5b8e1d23a69d807ea85536084e8bccc" }, hard_cap: { description: "Hard limit in HYPE, fixed forever", default: "500" }, cap: { description: "Vault limit in HYPE, up to the hard limit", default: "500" }, min_riders: { description: "People needed for a ferry", default: "3" }, owner: { description: "Address the deployer key must belong to", required: true } } } }
 permissions: { contents: write }
 jobs:
   deploy:
@@ -19,8 +19,11 @@ jobs:
           MIN_RIDERS: ${{ inputs.min_riders }}
           CAP_HYPE: ${{ inputs.cap }}
           HARD_CAP_HYPE: ${{ inputs.hard_cap }}
+          OWNER: ${{ inputs.owner }}
         run: |
           RPC=https://rpc.elysium.kinetiq.xyz
+          ME=$(cast wallet address "$DEPLOYER_PRIVATE_KEY"); echo "deploying from $ME"
+          [ "$(echo $ME | tr A-F a-f)" = "$(echo $OWNER | tr A-F a-f)" ] || { echo "The saved key belongs to $ME, not $OWNER. Stopping."; exit 1; }
           export CAP=$(cast to-wei "$CAP_HYPE") HARD_CAP=$(cast to-wei "$HARD_CAP_HYPE")
           BLOCK=$(cast block-number --rpc-url $RPC)
           forge build
