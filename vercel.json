@@ -1,0 +1,1 @@
+{ "framework": null, "installCommand": "cd app && npm ci", "buildCommand": "node scripts/vercel.mjs", "git": { "deploymentEnabled": true } }

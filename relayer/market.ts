@@ -1,0 +1,123 @@
+// Market data for the terminal: the coins that trade in launchpad pools, with their candles, trades and holders.
+// Prices, volume, candles and trades come from GeckoTerminal. Holders, supply and creators come from the chain's explorer.
+// Nothing here touches the vault. It only reads public data and shapes it for the app.
+import { encodeAbiParameters, keccak256, type Hex } from 'viem'
+
+export type MarketCfg = { manager: string; launchHook: string; network?: string; dex?: string; explorer?: string }
+type Json = Record<string, any>
+const G = 'https://api.geckoterminal.com/api/v2'
+const ZERO = '0x0000000000000000000000000000000000000000', DEAD = '0x000000000000000000000000000000000000dead'
+const isAddr = (s: string) => /^0x[0-9a-f]{40}$/.test(s)
+const IV: Record<string, [string, number]> = { '1m': ['minute', 1], '5m': ['minute', 5], '15m': ['minute', 15], '1h': ['hour', 1], '4h': ['hour', 4], '1d': ['day', 1] }
+
+/** A decimal amount, as text or a number, in the smallest unit of an 18-decimal coin. */
+export function wei(x: unknown) {
+  const s = typeof x === 'number' || /e/i.test(String(x)) ? Number(x).toFixed(18) : String(x ?? '')
+  if (!/^\d+(\.\d+)?$/.test(s)) return '0'
+  const [i, f = ''] = s.split('.'); return BigInt(i + f.padEnd(18, '0').slice(0, 18)).toString()
+}
+
+export function createMarket(cfg: MarketCfg, fetcher: typeof fetch = fetch) {
+  const N = `${G}/networks/${cfg.network ?? 'robinhood'}`, dex = cfg.dex ?? 'pons-v3', B = cfg.explorer ?? 'https://robinhoodchain.blockscout.com/api/v2'
+  const hook = cfg.launchHook.toLowerCase(), manager = cfg.manager.toLowerCase()
+  const mem = new Map<string, { at: number; v: Json }>()
+  /** Fetches with a short memory, and falls back to the last good answer when a source is busy. */
+  async function get(url: string, ttl: number): Promise<Json> {
+    const hit = mem.get(url); if (hit && Date.now() - hit.at < ttl * 1000) return hit.v
+    try {
+      const r = await fetcher(url, { headers: { accept: 'application/json' } }); if (!r.ok) throw new Error(String(r.status))
+      const v = await r.json() as Json; mem.set(url, { at: Date.now(), v }); if (mem.size > 500) mem.delete(mem.keys().next().value!)
+      return v
+    } catch (e) { if (hit) return hit.v; throw e }
+  }
+  /** The one pool a launchpad coin can trade in. The swap adapter works it out the same way. */
+  const poolId = (token: string) => keccak256(encodeAbiParameters([{ type: 'address' }, { type: 'address' }, { type: 'uint24' }, { type: 'int24' }, { type: 'address' }], [ZERO, token as Hex, 0, 200, hook as Hex]))
+
+  function coinOf(p: Json, tokens: Map<string, Json>) {
+    const a = p.attributes, t = tokens.get(p.relationships?.base_token?.data?.id), address = String(t?.address ?? '').toLowerCase()
+    if (!t || !isAddr(address) || String(a.address).toLowerCase() !== poolId(address)) return null // only coins the vault can actually trade
+    const tx = a.transactions ?? {}, n = (x: unknown) => (x == null || !Number.isFinite(+x) ? 0 : +x)
+    return {
+      address, name: String(t.name ?? ''), symbol: String(t.symbol ?? ''), imageUrl: t.image_url && /^https:/.test(t.image_url) && !/missing/.test(t.image_url) ? t.image_url : null,
+      priceUsd: n(a.base_token_price_usd), price: String(a.base_token_price_quote_token ?? a.base_token_price_native_currency ?? '0'), marketCapUsd: n(a.market_cap_usd ?? a.fdv_usd),
+      volume24hUsd: n(a.volume_usd?.h24), volume1hUsd: n(a.volume_usd?.h1), change24hPct: a.price_change_percentage?.h24 == null ? null : n(a.price_change_percentage.h24),
+      traders1h: n(tx.h1?.unique_traders ?? n(tx.h1?.buyers) + n(tx.h1?.sellers)), swaps: n(tx.h24?.buys) + n(tx.h24?.sells), launchedAt: Date.parse(a.pool_created_at) || undefined,
+      liquidityUsd: n(a.reserve_in_usd), quote: { native: true, usd: n(a.quote_token_price_usd) },
+    }
+  }
+  type Coin = NonNullable<ReturnType<typeof coinOf>>
+  async function pools(url: string, ttl = 15) {
+    const j = await get(`${url}${url.includes('?') ? '&' : '?'}include=base_token`, ttl), tokens = new Map<string, Json>((j.included ?? []).map((t: Json) => [t.id, t.attributes]))
+    return ((Array.isArray(j.data) ? j.data : j.data ? [j.data] : []) as Json[]).map(p => coinOf(p, tokens)).filter(Boolean) as Coin[]
+  }
+  const uniq = (xs: Coin[]) => [...new Map(xs.map(c => [c.address, c])).values()]
+  const ranked = async (sort: string, pages: number[]) => uniq((await Promise.all(pages.map(p => pools(`${N}/dexes/${dex}/pools?sort=${sort}&page=${p}`)))).flat())
+  const byAddress = async (addrs: string[]) => addrs.length ? pools(`${N}/pools/multi/${addrs.slice(0, 30).map(poolId).join(',')}`, 8) : []
+
+  async function tokens(q: URLSearchParams) {
+    const limit = Math.min(100, Math.max(1, Number(q.get('limit')) || 40)), page = Math.min(5, Math.max(1, Number(q.get('page')) || 1)), sort = q.get('sort') ?? 'trending'
+    const addrs = (q.get('addresses') ?? '').toLowerCase().split(',').filter(isAddr), search = (q.get('search') ?? '').trim().toLowerCase().slice(0, 60)
+    if (addrs.length) return { tokens: await byAddress(addrs), page: 1, pages: 1 }
+    if (search) return { tokens: isAddr(search) ? await byAddress([search]) : uniq(await pools(`${G}/search/pools?query=${encodeURIComponent(search)}&network=${cfg.network ?? 'robinhood'}`, 30)).slice(0, limit), page: 1, pages: 1 }
+    if (sort === 'new') return { tokens: uniq((await Promise.all([page * 2 - 1, page * 2].map(p => pools(`${N}/new_pools?page=${p}`)))).flat()).slice(0, limit), page, pages: 5 }
+    if (sort === 'trending' || sort === 'volume') return { tokens: (await ranked(sort === 'volume' ? 'h24_volume_usd_desc' : 'h24_tx_count_desc', [page * 2 - 1, page * 2])).slice(0, limit), page, pages: 5 }
+    // Every other order is worked out here, over the most active coins.
+    const all = uniq([...(await ranked('h24_tx_count_desc', [1, 2])), ...(await ranked('h24_volume_usd_desc', [1, 2]))])
+    const key: Record<string, (c: Coin) => number> = { gainers: c => -(c.change24hPct ?? -Infinity), losers: c => c.change24hPct ?? Infinity, mcap: c => -c.marketCapUsd, hot: c => -c.volume1hUsd }
+    const by = key[sort] ?? key.hot
+    return { tokens: all.filter(c => sort === 'hot' || c.volume24hUsd > 0).sort((x, y) => by(x) - by(y)).slice(0, limit), page: 1, pages: 1 }
+  }
+
+  async function candles(a: string, interval: string) {
+    const [unit, every] = IV[interval] ?? IV['1m']
+    const j = await get(`${N}/pools/${poolId(a)}/ohlcv/${unit}?aggregate=${every}&limit=300&currency=token`, unit === 'minute' ? 20 : 60)
+    return { candles: ((j.data?.attributes?.ohlcv_list ?? []) as number[][]).map(([t, o, h, l, c, v]) => ({ t: t * 1000, open: String(o), high: String(h), low: String(l), close: String(c), volumeQuote: wei(v) })).sort((x, y) => x.t - y.t) }
+  }
+
+  async function trades(a: string) {
+    const j = await get(`${N}/pools/${poolId(a)}/trades`, 10)
+    return { trades: ((j.data ?? []) as Json[]).slice(0, 100).map(({ id, attributes: x }) => {
+      const isBuy = x.kind === 'buy', parts = String(id).split('_')
+      return { id: Number(x.block_number) * 10000 + (Number(parts[3]) || 0), block: Number(x.block_number), t: Date.parse(x.block_timestamp), txHash: x.tx_hash, sender: String(x.tx_from_address).toLowerCase(), isBuy,
+        quoteAmount: wei(isBuy ? x.from_token_amount : x.to_token_amount), tokenAmount: wei(isBuy ? x.to_token_amount : x.from_token_amount), price: String(isBuy ? x.price_to_in_currency_token : x.price_from_in_currency_token) }
+    }) }
+  }
+
+  /** Who launched a coin and when. The coin itself is made by the launchpad, so the creator is whoever sent that transaction. */
+  async function origin(a: string) {
+    try {
+      const info = await get(`${B}/addresses/${a}`, 86400), hash = info.creation_transaction_hash ?? info.creation_tx_hash
+      if (!hash) return {}
+      const tx = await get(`${B}/transactions/${hash}`, 86400)
+      return { creator: String(tx.from?.hash ?? '').toLowerCase() || undefined, launchedAt: Date.parse(tx.timestamp) || undefined }
+    } catch { return {} }
+  }
+  async function holding(a: string) {
+    const j = await get(`${B}/tokens/${a}/holders`, 30), items = (j.items ?? []) as Json[]
+    const rows = items.map(h => ({ address: String(h.address?.hash ?? '').toLowerCase(), balance: String(h.value ?? '0'), supply: String(h.token?.total_supply ?? '0') }))
+    const burned = rows.filter(r => r.address === ZERO || r.address === DEAD).reduce((s, r) => s + BigInt(r.balance), 0n)
+    return { rows: rows.filter(r => r.address !== ZERO && r.address !== DEAD && r.address !== manager), burned, supply: rows[0]?.supply }
+  }
+  async function holders(a: string, limit: number) {
+    const [{ rows }, token, { creator }] = await Promise.all([holding(a), get(`${B}/tokens/${a}`, 60), origin(a)]), supply = BigInt(token.total_supply ?? '0')
+    return { holders: rows.slice(0, limit).map(r => ({ address: r.address, balance: r.balance, pct: supply ? Number((BigInt(r.balance) * 1_000_000n) / supply) / 10_000 : 0, isCreator: !!creator && r.address === creator })) }
+  }
+  /** The slow facts about one coin, which the lists leave out. */
+  async function facts(a: string) {
+    const [token, o, h] = await Promise.all([get(`${B}/tokens/${a}`, 60), origin(a), holding(a).catch(() => null)])
+    return { address: a, holders: Number(token.holders_count ?? token.holder_count ?? 0), supply: String(token.total_supply ?? '0'), burned: String(h?.burned ?? 0n), ...o }
+  }
+
+  /** Answers a market request, or returns null when the path is not one of ours. `ttl` is how long the answer may be reused. */
+  return async function market(path: string, q: URLSearchParams): Promise<{ status: number; body: unknown; ttl: number } | null> {
+    const m = /^\/tokens(?:\/(0x[0-9a-fA-F]{40})(?:\/(trades|holders|candles))?)?\/?$/.exec(path); if (!m) return null
+    const a = m[1]?.toLowerCase()
+    try {
+      if (!a) return { status: 200, body: await tokens(q), ttl: 10 }
+      if (m[2] === 'trades') return { status: 200, body: await trades(a), ttl: 8 }
+      if (m[2] === 'candles') return { status: 200, body: await candles(a, q.get('interval') ?? '1m'), ttl: 15 }
+      if (m[2] === 'holders') return { status: 200, body: await holders(a, Math.min(50, Number(q.get('limit')) || 10)), ttl: 30 }
+      return { status: 200, body: await facts(a), ttl: 60 }
+    } catch { return { status: 502, body: { error: 'Market data is not loading' }, ttl: 0 } }
+  }
+}

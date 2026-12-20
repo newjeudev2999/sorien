@@ -1,0 +1,36 @@
+name: Deploy
+on: { workflow_dispatch: { inputs: { relayer: { description: "Relayer wallet address", required: true }, hard_cap: { description: "Hard limit in ETH, fixed forever", default: "20" }, cap: { description: "Vault limit in ETH, up to the hard limit", default: "20" }, min_riders: { description: "People needed for a ferry", default: "3" }, owner: { description: "Address the deployer key must belong to", required: true } } } }
+permissions: { contents: write }
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: foundry-rs/foundry-toolchain@v1
+        with: { version: v1.5.1 }
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: npm ci && forge test
+        working-directory: contracts
+      - working-directory: contracts
+        env:
+          DEPLOYER_PRIVATE_KEY: ${{ secrets.DEPLOYER_PRIVATE_KEY }}
+          RELAYER: ${{ inputs.relayer }}
+          MIN_RIDERS: ${{ inputs.min_riders }}
+          CAP_ETH: ${{ inputs.cap }}
+          HARD_CAP_ETH: ${{ inputs.hard_cap }}
+          OWNER: ${{ inputs.owner }}
+        run: |
+          RPC=https://rpc.mainnet.chain.robinhood.com
+          ME=$(cast wallet address "$DEPLOYER_PRIVATE_KEY"); echo "deploying from $ME"
+          [ "$(echo $ME | tr A-F a-f)" = "$(echo $OWNER | tr A-F a-f)" ] || { echo "The saved key belongs to $ME, not $OWNER. Stopping."; exit 1; }
+          export CAP=$(cast to-wei "$CAP_ETH") HARD_CAP=$(cast to-wei "$HARD_CAP_ETH")
+          BLOCK=$(cast block-number --rpc-url $RPC)
+          forge build
+          forge script script/Deploy.s.sol --rpc-url $RPC --broadcast --slow | tee out.txt
+          get() { grep -oE "DEPLOYED $1 0x[0-9a-fA-F]{40}" out.txt | head -1 | cut -d' ' -f3; }
+          V=$(get vault) G=$(get gate) A=$(get adapter); test -n "$V" -a -n "$G" -a -n "$A"
+          jq --arg v $V --arg g $G --arg a $A --argjson b $BLOCK '.contracts={vault:$v,gate:$g,adapter:$a,deployBlock:$b}' ../app/public/config.json > c && mv c ../app/public/config.json
+      - run: |
+          git config user.name "github-actions[bot]" && git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add app/public/config.json && git commit -m "Contract addresses" && git push
