@@ -3,9 +3,9 @@
 // Nothing here touches the vault. It only reads public data and shapes it for the app.
 import { encodeAbiParameters, keccak256, type Hex } from 'viem'
 
-export type MarketCfg = { manager: string; launchHook: string; network?: string; dex?: string; explorer?: string }
+export type MarketCfg = { manager: string; launchHook: string; network?: string; dex?: string; explorer?: string; geckoKey?: string }
 type Json = Record<string, any>
-const G = 'https://api.geckoterminal.com/api/v2'
+const G = 'https://api.geckoterminal.com/api/v2', K = 'https://api.coingecko.com/api/v3/onchain'
 const ZERO = '0x0000000000000000000000000000000000000000', DEAD = '0x000000000000000000000000000000000000dead'
 const isAddr = (s: string) => /^0x[0-9a-f]{40}$/.test(s)
 const IV: Record<string, [string, number]> = { '1m': ['minute', 1], '5m': ['minute', 5], '15m': ['minute', 15], '1h': ['hour', 1], '4h': ['hour', 4], '1d': ['day', 1] }
@@ -29,7 +29,11 @@ export function createMarket(cfg: MarketCfg, fetcher: typeof fetch = fetch, own?
   async function get(url: string, ttl: number): Promise<Json> {
     const hit = mem.get(url); if (hit && Date.now() - hit.at < ttl * 1000) return hit.v
     try {
-      const r = await fetcher(url, { headers: { accept: 'application/json', 'user-agent': 'Mozilla/5.0 (compatible; Sorien/1.0; +https://sorien.xyz)' } }); if (!r.ok) throw new Error(`${r.status} from ${new URL(url).host}`)
+      const headers = { accept: 'application/json', 'user-agent': 'Mozilla/5.0 (compatible; Sorien/1.0; +https://sorien.xyz)' }
+      let r = await fetcher(url, { headers })
+      // The free keyed lane has a small monthly allowance, so it is only spent when the open lane says to slow down.
+      if (r.status === 429 && cfg.geckoKey && url.startsWith(G)) r = await fetcher(K + url.slice(G.length), { headers: { ...headers, 'x-cg-demo-api-key': cfg.geckoKey } })
+      if (!r.ok) throw new Error(`${r.status} from ${new URL(url).host}`)
       const v = await r.json() as Json; mem.set(url, { at: Date.now(), v }); if (mem.size > 500) mem.delete(mem.keys().next().value!)
       return v
     } catch (e) { if (hit) return hit.v; throw e }

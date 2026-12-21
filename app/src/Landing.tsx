@@ -50,7 +50,7 @@ function End({ enter }: { enter: () => void }) {
       <h2><L>Nobody's watching.</L><L>That's the point.</L></h2>
       <button className="go" onClick={enter}>Enter Sorien</button>
     </div>
-    <nav className="foot" aria-label="Sorien links"><a href="#docs">Docs</a><a href="https://github.com/newjeudev2999/sorien" target="_blank" rel="noreferrer">GitHub</a>{vault && <a href={`https://robinhoodchain.blockscout.com/address/${vault}`} target="_blank" rel="noreferrer">Vault contract</a>}</nav>
+    <nav className="foot" aria-label="Sorien links"><a href="#docs">Docs</a><a href="https://github.com/newjeudev2999/sorien" target="_blank" rel="noreferrer">GitHub</a>{vault && <a href={`https://robinhoodchain.blockscout.com/address/${vault}`} target="_blank" rel="noreferrer">Vault contract</a>}<a href="https://www.coingecko.com/en/api" target="_blank" rel="noreferrer">Data by CoinGecko</a></nav>
   </footer>
 }
 
