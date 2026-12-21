@@ -303,7 +303,7 @@ html.midnight .app .brand svg:first-child path{fill:#060912}
 .ln{display:block;overflow:hidden;padding-bottom:.14em;margin-bottom:-.14em}.ln>i{display:block;font-style:normal}
 .m .ln>i{transform:translateY(112%);transition:transform 1.2s cubic-bezier(.16,1,.3,1)}.m .ln:nth-child(2)>i{transition-delay:.09s}.m .ln:nth-child(3)>i{transition-delay:.18s}
 .m h2.lit .ln>i,.m.ready .hero .ln>i{transform:none}
-.m .hero h1{animation:none}.m .lede{animation-delay:1.35s}.m .top{animation:drop 1s cubic-bezier(.16,1,.3,1) 1.25s backwards}
+.m .hero h1{animation:none}.m .lede{animation-delay:.55s}.m .top{animation:drop 1s cubic-bezier(.16,1,.3,1) .5s backwards}
 .top{transition:transform .55s cubic-bezier(.16,1,.3,1)}.away .top{transform:translateY(-130%)}
 @keyframes drop{from{transform:translateY(-140%)}}
 .veil{display:none}.m .veil{position:fixed;inset:0;z-index:50;background:var(--ink);display:grid;place-items:center;pointer-events:none;animation:lift 1.05s cubic-bezier(.76,0,.24,1) .5s forwards}

@@ -35,7 +35,7 @@ function Hero({ enter }: { enter: () => void }) {
     const move = (e: PointerEvent) => { const r = el.getBoundingClientRect(); aim = ((e.clientX - r.left) / r.width - .5) * -Math.min(140, r.width * .1) }
     const frame = (now: number) => {
       raf = 0; if (!shown) return
-      const k = Math.min(1, Math.max(0, (now - t0 - 1700) / 1500)), idle = Math.sin(now / 2600) * Math.min(18, el.offsetWidth * .02)
+      const k = Math.min(1, Math.max(0, (now - t0 - 900) / 1500)), idle = Math.sin(now / 2600) * Math.min(18, el.offsetWidth * .02)
       // The pane arrives once, then follows the pointer or sways a little on its own.
       t = k < 1 ? el.offsetWidth * (1 - k) ** 3 : t + ((aim || idle) - t) * .06
       el.style.setProperty('--t', `${t.toFixed(1)}px`); raf = requestAnimationFrame(frame)
@@ -170,7 +170,6 @@ export function Landing({ enter }: { enter: () => void }) {
   const root = useRef<HTMLDivElement>(null)
   useEffect(() => startMotion(root.current!, still), [])
   return <div className="landing" ref={root}>
-    <div className="veil" aria-hidden="true"><Seal s={84} /></div>
     <svg width="0" height="0" style={{ position: 'absolute' }} aria-hidden="true"><filter id="reed" x="-6%" y="-12%" width="112%" height="124%" colorInterpolationFilters="sRGB"><feTurbulence type="fractalNoise" baseFrequency="0.05 0.0006" numOctaves="1" seed="11" result="n" /><feDisplacementMap in="SourceGraphic" in2="n" scale="0" xChannelSelector="R" yChannelSelector="G" /></filter></svg>
     <header className="top"><a href="#" className="brand" aria-label="Sorien home"><Seal s={34} /><Wordmark h={20} /></a>
       <nav><a href="#how">How it works</a><a href="#faq">Questions</a><button className="go small" onClick={enter}>Enter Sorien</button></nav></header>

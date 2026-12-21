@@ -9,7 +9,7 @@ export function startMotion(root: HTMLElement, still: boolean) {
   if (still) { root.classList.add('still'); return () => {} }
   root.classList.add('m')
   const off: (() => void)[] = [], fine = matchMedia('(hover: hover) and (pointer: fine)').matches
-  const ready = setTimeout(() => root.classList.add('ready'), 700); off.push(() => clearTimeout(ready))
+  const ready = setTimeout(() => root.classList.add('ready'), 80); off.push(() => clearTimeout(ready))
 
   // Weighted scrolling on desktop only. Phones keep their own, which is already right.
   if (fine) {
