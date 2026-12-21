@@ -520,14 +520,14 @@ html:not(.dark):not(.midnight) .w-chain i{background:var(--line2)}html:not(.dark
   .app main.wide>.mid,.app main.wide>.market{display:none}
   .coins.widelist{padding:1.5rem 1.6rem 0}
   .widelist .lh h2{font-size:1.9rem}
-  .coins.widelist{--wcol:clamp(5.4rem,6.4vw,8rem)}
+  .coins.widelist{--wcol:clamp(5.6rem,7.2vw,9rem)}
   .wth,.widelist .row{display:grid;align-items:center;column-gap:.9rem}
-  .wth{grid-template-columns:minmax(0,1fr) repeat(7,var(--wcol)) 6.4rem;padding:.2rem 0 .6rem .8rem;border-bottom:1px solid var(--line);font-size:.78rem;font-weight:600;color:var(--faint);flex:none}
-  .widelist .row{grid-template-columns:2.6rem minmax(0,1fr) repeat(7,var(--wcol));padding:.6rem .8rem}
+  .wth{grid-template-columns:minmax(0,1fr) repeat(6,var(--wcol)) 7.6rem;padding:.2rem 0 .6rem .8rem;border-bottom:1px solid var(--line);font-size:.78rem;font-weight:600;color:var(--faint);flex:none}
+  .widelist .row{grid-template-columns:3rem minmax(0,1fr) repeat(6,var(--wcol));padding:.8rem .8rem}
   .wth>*{text-align:right;justify-self:end}.wth>:first-child{text-align:left;justify-self:start}
   .app .wth button{background:none;padding:.2rem .5rem;margin-right:-.5rem;border-radius:999px;font:inherit;height:auto;color:inherit;white-space:nowrap}.app .wth button:hover{background:var(--glass);color:var(--ink)}.app .wth button.on{color:var(--ink)}
   .widelist ul{margin:0}
-  .widelist li{display:grid;grid-template-columns:minmax(0,1fr) 6.5rem;align-items:center}
+  .widelist li{display:grid;grid-template-columns:minmax(0,1fr) 7.7rem;align-items:center}
   .widelist .wc{text-align:right;font-size:1rem;font-variant-numeric:tabular-nums;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.widelist .wc b{font-weight:650}
   .widelist .pic{width:2.6rem;height:2.6rem}.widelist .sym b{font-size:1rem}
   .widelist .qb{position:static;transform:none;opacity:1;pointer-events:auto;justify-self:end;height:2.1rem;padding:0 .9rem;font-size:.82rem;background:var(--glass)!important;color:var(--ink);margin-right:.4rem}
@@ -539,3 +539,26 @@ html:not(.dark):not(.midnight) .w-chain i{background:var(--line2)}html:not(.dark
 }
 @media(max-width:1500px) and (min-width:1181px){.app main.wide{grid-template-columns:minmax(0,1fr) 350px}}
 @media(prefers-reduced-motion:reduce){.app main[data-anim] .coins,.app main[data-anim=shrink]>:is(.mid,.market){animation:none}}
+
+/* The full list, finer: three coins worth a look on top, bigger rows, and a bar showing each coin's share of the day's trading. */
+.spots{display:none}
+@media(min-width:1181px){
+  .spots{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin:.2rem 0 .7rem;flex:none}
+  .app .spot{display:flex;flex-direction:column;align-items:stretch;gap:.9rem;text-align:left;padding:1.1rem 1.25rem;border-radius:22px;background:var(--glass);color:var(--ink);font-weight:400;transition:transform .25s cubic-bezier(.16,1,.3,1),background .2s}
+  .app .spot:hover:not(:disabled){transform:translateY(-2px);background:var(--blush)}
+  .app .spot:first-child,.app .spot:first-child:hover:not(:disabled){background:#1a0f14;color:#f0e9ec}
+  .spot>small{font-size:.84rem;font-weight:600;color:inherit;opacity:.6}
+  .spot-b{display:flex;align-items:center;gap:.8rem;min-width:0}.spot-b .pic{width:3rem;height:3rem;font-size:1.1rem}
+  .widelist .spot-b .sym b{font-family:var(--display);font-size:1.6rem;font-weight:600;letter-spacing:-.04em;line-height:1.05}.widelist .spot-b .sym small{color:inherit;opacity:.6;margin-top:.2rem;font-size:.84rem}
+  .spot-b .chg{height:1.8rem;font-size:.88rem;padding:0 .7rem;flex:none}
+  .spot-f{display:flex;justify-content:space-between;gap:1rem;font-size:.9rem;font-variant-numeric:tabular-nums}.spot-f b{font-weight:650}.spot-f span{opacity:.75;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .wth{padding-top:.7rem}
+  .widelist li{border-bottom:1px solid var(--line)}.widelist li:last-child{border-bottom:0}
+  .widelist .row{border-radius:18px}.widelist li:hover{background:#fdf3f7;border-radius:18px;border-bottom-color:transparent}.widelist .row:hover:not(:disabled),.widelist .row.on,.widelist .row.on:hover:not(:disabled){background:none}.widelist .row.on::before{display:none}
+  .widelist .pic{width:3rem;height:3rem;font-size:1.1rem}.widelist .sym b{font-size:1.08rem;font-weight:650}.widelist .sym small{font-size:.82rem;margin-top:.1rem}
+  .widelist .wc{font-size:1.02rem}.widelist .wc.dim{color:var(--soft)}
+  .widelist .wv{display:flex;flex-direction:column;align-items:flex-end;gap:.3rem;overflow:visible}.wv>i{display:block;width:100%;height:4px;border-radius:4px;background:var(--glass);position:relative;overflow:hidden}.wv>i>i{position:absolute;right:0;top:0;bottom:0;border-radius:4px;background:var(--pink)}
+  .widelist .wc .chg{height:1.6rem;font-size:.84rem;padding:0 .65rem}
+  .widelist .qb{height:2.5rem;padding:0 1.05rem;font-size:.86rem;white-space:nowrap}
+}
+@media(prefers-reduced-motion:reduce){.app .spot{transition:none}.app .spot:hover:not(:disabled){transform:none}}
