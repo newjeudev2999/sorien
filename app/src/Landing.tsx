@@ -21,7 +21,7 @@ const L = ({ children }: { children: React.ReactNode }) => <span className="ln">
 const Line = ({ echo, enter }: { echo?: boolean; enter?: () => void }) => <div className={`stage-copy ${echo ? 'echo' : 'real'}`} aria-hidden={echo || undefined}>
   <h1><L><span className="w1">Trade</span> behind</L><L>the glass.</L></h1>
   <div className="lede"><p>The post-quantum private trading terminal on Robinhood Chain.</p>
-    <div className="cta"><button className="go" tabIndex={echo ? -1 : undefined} onClick={enter}>Open Sorien</button></div></div>
+    <div className="cta"><button className="go" tabIndex={echo ? -1 : undefined} onClick={enter}>Enter Sorien</button></div></div>
 </div>
 
 /** The hero says what it shows: a pane of ribbed glass stands over the headline, and the words behind it bend. Move, and the pane moves. */
@@ -73,7 +73,7 @@ function End({ enter }: { enter: () => void }) {
     {gl ? <canvas ref={cv} className="glass" aria-hidden="true" /> : <Wordmark className="huge" h={300} />}
     <div className="end-copy">
       <h2><L>Nobody's watching.</L><L>That's the point.</L></h2>
-      <button className="go" onClick={enter}>Open Sorien</button>
+      <button className="go" onClick={enter}>Enter Sorien</button>
     </div>
   </footer>
 }
@@ -173,7 +173,7 @@ export function Landing({ enter }: { enter: () => void }) {
     <div className="veil" aria-hidden="true"><Seal s={84} /></div>
     <svg width="0" height="0" style={{ position: 'absolute' }} aria-hidden="true"><filter id="reed" x="-6%" y="-12%" width="112%" height="124%" colorInterpolationFilters="sRGB"><feTurbulence type="fractalNoise" baseFrequency="0.05 0.0006" numOctaves="1" seed="11" result="n" /><feDisplacementMap in="SourceGraphic" in2="n" scale="0" xChannelSelector="R" yChannelSelector="G" /></filter></svg>
     <header className="top"><a href="#" className="brand" aria-label="Sorien home"><Seal s={34} /><Wordmark h={20} /></a>
-      <nav><a href="#how">How it works</a><a href="#faq">Questions</a><button className="go small" onClick={enter}>Open Sorien</button></nav></header>
+      <nav><a href="#how">How it works</a><a href="#faq">Questions</a><button className="go small" onClick={enter}>Enter Sorien</button></nav></header>
     <Hero enter={enter} />
     <div className="sheet"><How /><Quantum /><Agent /><Band /><Faq />
       <End enter={enter} /></div>

@@ -12,12 +12,19 @@ const load = () => import('./App'), Terminal = lazy(load)
 const hasAccount = () => { try { return localStorage.getItem('sorien.passkey') === '1' } catch { return false } }
 const wantApp = () => location.hash === '#app' || (hasAccount() && location.hash !== '#home')
 
+/** The button on the landing page. Someone who already has an account here gets their passkey prompt at once, and lands inside already signed in.
+ *  A new visitor goes to the screen that asks whether to create an account or use one they have, so nobody makes a second, empty account by accident. */
+async function enter() {
+  if (hasAccount()) try { const [{ store }] = await Promise.all([import('./store'), load()]); if (!store.seed) await store.signIn() } catch { /* the sign-in screen says what went wrong and offers another try */ }
+  location.hash = 'app'
+}
+
 function Root() {
   const [app, set] = useState(wantApp)
   useEffect(() => { const f = () => set(wantApp()); addEventListener('hashchange', f); return () => removeEventListener('hashchange', f) }, [])
   useEffect(() => { scrollTo(0, 0) }, [app])
   // Once the landing page is on screen and the browser is idle, fetch the app in the background, so the button opens it at once.
   useEffect(() => { if (app) return; const t = setTimeout(() => void load(), 2500); return () => clearTimeout(t) }, [app])
-  return app ? <Suspense fallback={<div className="booting" aria-label="Opening Sorien" />}><Terminal /></Suspense> : <Landing enter={() => { location.hash = 'app' }} />
+  return app ? <Suspense fallback={<div className="booting" aria-label="Entering Sorien" />}><Terminal /></Suspense> : <Landing enter={enter} />
 }
 createRoot(document.getElementById('root')!).render(<Root />)
