@@ -29,13 +29,16 @@ const Chg = ({ v }: { v: number | null }) => (v == null ? <span className="chg">
 
 const SORTS: [Sort, string][] = [['trending', 'Hot'], ['volume', 'Vol'], ['new', 'New'], ['gainers', 'Gainers'], ['losers', 'Losers'], ['mcap', 'Cap']]
 function Coins({ pick }: { pick: () => void }) {
-  const s = useStore(), [q, setQ] = useState(''), [found, setFound] = useState<Coin[] | null>(null)
+  const s = useStore(), [q, setQ] = useShared('q', () => ''), [found, setFound] = useState<Coin[] | null>(null)
   useEffect(() => { if (q.trim().length < 2) { setFound(null); return } let live = true; const t = setTimeout(async () => { const r = await store.loadCoins(q.trim()); if (live) setFound(r) }, 250); return () => { live = false; clearTimeout(t) } }, [q])
   const watch = useWatch(), [starred, setStarred] = useState(false), [wl, setWl] = useState<Coin[]>([])
   useEffect(() => { if (!starred) return; let live = true; const f = () => store.byAddress(watch).then(x => live && setWl(watch.map(a => x.find(c => same(c.address, a))).filter(Boolean) as Coin[])); void f(); const t = setInterval(f, 15_000); return () => { live = false; clearInterval(t) } }, [starred, watch.join()])
-  const list = found ?? (starred ? wl : s.coins), [quick, setQuick] = useState(quickPref.get), qa = useAction(), [busy, setBusy] = useState('')
+  const list = found ?? (starred ? wl : s.coins), [quick, setQuick] = useShared('quick', quickPref.get), qa = useAction(), [busy, setBusy] = useState('')
   const quickBuy = (c: Coin) => { const w = toWei(quick); if (!w || !s.seed || s.step) return; setBusy(c.address); void qa.go(() => store.trade(c, true, w, 10), `Bought ${c.symbol} with ${quick} ETH.`).finally(() => setBusy('')) }
   return <section className="coins" aria-label="Coins">
+    <div className="lh"><h2>{found ? 'Results' : starred ? 'Watchlist' : 'Coins'}</h2>
+      <label className="dd"><select aria-label="Sort coins" value={s.sort} onChange={e => { setQ(''); setStarred(false); void store.sortBy(e.target.value as Sort) }}>{SORTS.map(([k]) => <option key={k} value={k}>{SORT_NAMES[k]}</option>)}</select></label>
+      <button className="st" aria-pressed={starred && !found} aria-label="Watchlist" title="Watchlist" onClick={() => { setQ(''); setStarred(!starred) }}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12 3.5 2.6 5.3 5.9.9-4.3 4.1 1 5.8-5.2-2.7-5.2 2.7 1-5.8-4.3-4.1 5.9-.9z" /></svg></button></div>
     <span className="search"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5" /><path d="m16 16 4 4" /></svg><input type="search" placeholder="Search coins or paste an address" value={q} onChange={e => setQ(e.target.value)} aria-label="Search coins" /></span><div className="sorts" role="tablist" aria-label="Sort coins"><button role="tab" className="star" aria-selected={starred && !found} aria-label="Watchlist" title="Watchlist" onClick={() => { setQ(''); setStarred(true) }}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12 3.5 2.6 5.3 5.9.9-4.3 4.1 1 5.8-5.2-2.7-5.2 2.7 1-5.8-4.3-4.1 5.9-.9z" /></svg></button>{SORTS.map(([k, l]) => <button key={k} role="tab" aria-selected={!found && !starred && s.sort === k} onClick={() => { setQ(''); setStarred(false); void store.sortBy(k) }}>{l}</button>)}</div>
     {s.seed && <label className="quick"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M13 3 5 14h6l-1 7 8-11h-6l1-7Z" /></svg><span>Quick buy</span><input inputMode="decimal" value={quick} aria-label="Quick buy amount in ETH" onChange={e => { setQuick(e.target.value); if (toWei(e.target.value)) quickPref.set(e.target.value) }} /><b>ETH</b></label>}
     {qa.say}{s.coinsError && <p className="note bad">{s.coinsError}</p>}
@@ -77,6 +80,27 @@ const chartPref = { get(): { unit: Unit; cur: Cur } { try { return { unit: 'pric
 const local = <T,>(k: string, d: T) => ({ get(): T { try { const v = localStorage.getItem('sorien.' + k); return v ? JSON.parse(v) : d } catch { return d } }, set(v: T) { try { localStorage.setItem('sorien.' + k, JSON.stringify(v)) } catch { /* private mode */ } } })
 const presetsPref = local<string[]>('presets.eth', ['0.005', '0.01', '0.02', '0.05'])
 const quickPref = local<string>('quick.eth', '0.01')
+// A value shared by two places on the page, such as the search box in the top bar and the one in the coin column.
+const sharedVals = new Map<string, unknown>(), sharedEv = new EventTarget()
+function useShared<T>(key: string, init: () => T): [T, (v: T) => void] {
+  if (!sharedVals.has(key)) sharedVals.set(key, init())
+  const [v, set] = useState(sharedVals.get(key) as T)
+  useEffect(() => { const f = () => set(sharedVals.get(key) as T); sharedEv.addEventListener(key, f); return () => sharedEv.removeEventListener(key, f) }, [key])
+  return [v, (x: T) => { sharedVals.set(key, x); sharedEv.dispatchEvent(new Event(key)) }]
+}
+const SearchIcon = () => <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5" /><path d="m16 16 4 4" /></svg>
+const Bolt = () => <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M13 3 5 14h6l-1 7 8-11h-6l1-7Z" /></svg>
+const SORT_NAMES: Record<string, string> = { trending: 'Hot', volume: 'Volume', new: 'New', gainers: 'Gainers', losers: 'Losers', mcap: 'Market cap' }
+/** Search and quick buy, as they sit in the top bar on a wide screen. */
+function TopSearch() {
+  const [q, setQ] = useShared('q', () => ''), ref = useRef<HTMLInputElement>(null)
+  useEffect(() => { const f = (e: KeyboardEvent) => { const t = e.target as HTMLElement; if (e.key === '/' && !/INPUT|TEXTAREA|SELECT/.test(t.tagName) && ref.current?.offsetParent) { e.preventDefault(); ref.current.focus() } }; addEventListener('keydown', f); return () => removeEventListener('keydown', f) }, [])
+  return <label className="search tsearch"><SearchIcon /><input ref={ref} type="search" placeholder="Search or paste address" value={q} onChange={e => setQ(e.target.value)} onKeyDown={e => { if (e.key === 'Escape') { setQ(''); e.currentTarget.blur() } }} aria-label="Search coins" /><kbd>/</kbd></label>
+}
+function TopQuick() {
+  const [quick, setQuick] = useShared('quick', quickPref.get)
+  return <label className="quick tquick"><Bolt /><span>Quick buy</span><input inputMode="decimal" value={quick} aria-label="Quick buy amount in ETH" onChange={e => { setQuick(e.target.value); if (toWei(e.target.value)) quickPref.set(e.target.value) }} /><b>ETH</b></label>
+}
 const watchPref = local<string[]>('watch', [])
 type Alert = { id: number; coin: string; symbol: string; unit: 'price' | 'mcap'; above: boolean; at: number }
 const alertsPref = local<Alert[]>('alerts', [])
@@ -282,16 +306,19 @@ function Wallet({ go }: { go: (t: (typeof TABS)[number]) => void }) {
   const moved = rows.reduce((a, r) => a + (r.c?.change24hPct != null ? r.v - r.v / (1 + r.c.change24hPct / 100) : 0), 0)
   const leaving = s.tickets.filter(t => t.state === 'waiting').reduce((a, t) => a + Number(t.size), 0)
   const split = total > 0 ? cashUsd / total : 1
-  return <div className="card ink wallet">
+  const [seen, setSeen] = useState(false) // shows the balance the way an outsider reading the chain would: not at all
+  return <div className={seen ? 'card ink wallet seen' : 'card ink wallet'}>
+    <Seal s={220} className="w-mark" aria-hidden="true" />
     <div className="w-top"><small>Shielded balance</small>{k > 0 && <span className="w-k">ETH {usd(k)}</span>}</div>
-    <p className="w-total money">{k ? fiat(total) : `${amt(cash)} ETH`}</p>
-    <p className="w-sub"><span className="money">{amt(cash)} ETH free to trade</span>{coinsUsd > 0 && moved !== 0 && <span className={moved > 0 ? 'up' : 'down'}>{moved > 0 ? '+' : '−'}{fiat(Math.abs(moved))} today</span>}</p>
+    <p className="w-total money" aria-hidden={seen}>{k ? fiat(total) : `${amt(cash)} ETH`}</p>
+    <p className="w-sub">{seen ? <span>The chain sees the vault's total, not your share of it.</span> : <span className="money">{amt(cash)} ETH free to trade</span>}{coinsUsd > 0 && moved !== 0 && <span className={moved > 0 ? 'up' : 'down'}>{moved > 0 ? '+' : '−'}{fiat(Math.abs(moved))} today</span>}</p>
     {rows.length > 0 && <><div className="w-split" aria-label={`${Math.round(split * 100)}% in ETH`}><i style={{ width: `${split * 100}%` }} /><i style={{ width: `${(1 - split) * 100}%` }} /></div>
       <div className="w-legend"><span><i className="a" />ETH {Math.round(split * 100)}%</span><span><i className="b" />Coins {Math.round((1 - split) * 100)}%</span></div>
       <ul className="w-coins">{rows.slice(0, 4).map(r => <li key={r.t}><button onClick={() => { if (r.c) { store.coin = r.c; store.bump() } }}>{r.c ? <Pic c={r.c} /> : <span className="pic">?</span>}<b>{r.c?.symbol ?? short(r.t)}</b><span className="money">{amt(r.b)}</span><em className="money">{usd(r.v)}</em></button></li>)}</ul></>}
     {leaving > 0 && <button className="w-ferry" onClick={() => go('Withdraw')}><span className="dot" />{num(leaving)} ETH waiting for the next ferry</button>}
     {s.info && <p className="w-vault"><span>Vault</span><span className="money">{amt(s.info.exposure)} of {amt(s.info.cap)} ETH</span></p>}
     <div className="two"><button onClick={() => go('Deposit')}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M6 13l6 6 6-6" /></svg>Deposit</button><button onClick={() => go('Withdraw')}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V5M6 11l6-6 6 6" /></svg>Withdraw</button></div>
+    <label className="w-chain"><span>See it as the chain does</span><input type="checkbox" role="switch" checked={seen} onChange={e => setSeen(e.target.checked)} /><i aria-hidden="true" /></label>
   </div>
 }
 
@@ -499,8 +526,9 @@ function Terminal() {
   return <div className="app">
     <header><a className="brand" href="#home" aria-label="Sorien home"><Seal s={32} /><Wordmark h={17} /></a>
       <div className="seg viewsw" role="group" aria-label="View">{(['terminal', 'pulse'] as const).map(v => <button key={v} aria-pressed={view === v} onClick={() => setView(v)}>{v === 'terminal' ? 'Terminal' : 'Pulse'}</button>)}</div>
+      {view === 'terminal' && <TopSearch />}
       <nav aria-label="Sections">{s.seed && TABS.map(x => <button key={x} aria-current={x === t ? 'page' : undefined} onClick={() => setT(x)}>{x}</button>)}</nav>
-      <Status />
+      {s.seed && view === 'terminal' && <TopQuick />}<Status />
       <div className="modes" role="group" aria-label="Appearance">{MODES.map(m => <button key={m} aria-pressed={mode === m} aria-label={`${m[0].toUpperCase()}${m.slice(1)} mode`} title={`${m[0].toUpperCase()}${m.slice(1)}`} onClick={() => theme.set(m)}><svg viewBox="0 0 24 24" aria-hidden="true">{ICON[m]}</svg></button>)}</div>
     </header>
     {s.syncError && <p className="note bad banner">{s.syncError}</p>}{toast}

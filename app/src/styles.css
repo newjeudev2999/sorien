@@ -475,3 +475,39 @@ html.dark .coins,html.dark .mid{--glass:#f4f2f3;--paper:#fff;--line:#ebe6e8;--li
 html.dark :is(.coins,.mid) .chg.up,html.dark :is(.coins,.mid) .chg.upc{color:#13704a;background:#dcf3e7}html.dark :is(.coins,.mid) .chg.down{color:#b3264a;background:#fbe1e8}
 html.dark :is(.coins,.mid) .plot-wrap .mark{opacity:.035}html.dark :is(.coins,.mid) .go{color:#1a0f14}
 html.dark .market,html.dark .side>.stack{--paper:#241820;background:#241820}html.dark .side>.card.ink{background:#2a1b22}
+
+/* Wide screens: search and quick buy sit in the top bar, sorting is one menu, and the column is only coins. */
+.tsearch,.tquick,.lh{display:none}
+@media(min-width:1181px){
+  .app>header{gap:1.5rem}
+  .app header .tsearch{display:flex;flex:none;width:17.5rem;height:2.6rem;background:var(--paper);cursor:text}
+  html:not(.dark):not(.midnight) .app header .tsearch{background:#fff}
+  .tsearch kbd{flex:none;font:600 .72rem 'Geist Variable',system-ui,sans-serif;color:var(--soft);padding:.1rem .45rem;border-radius:.4rem;box-shadow:inset 0 0 0 1px var(--line2)}.tsearch:focus-within kbd{visibility:hidden}
+  .app header .tquick{display:flex;flex:none;margin-left:auto;height:2.5rem;padding:0 .35rem 0 .85rem;background:var(--pink);box-shadow:none;color:#1a0f14;font-weight:650;font-size:.84rem}
+  .tquick svg{fill:#1a0f14}.tquick span{flex:none}.app .tquick input{background:rgba(255,255,255,.6);color:#1a0f14;width:3.6rem}.tquick b{color:#1a0f14}
+  .app header .tquick+.status{margin-left:0}
+  .coins>.search,.coins>.sorts,.coins>.quick{display:none}
+  .lh{display:flex;align-items:center;gap:.45rem;padding:.15rem .1rem .2rem .25rem}
+  .lh h2{font-family:var(--display);font-size:1.4rem;font-weight:600;letter-spacing:-.035em;line-height:1;margin:0 auto 0 0}
+  .dd select{appearance:none;-webkit-appearance:none;height:2.15rem;padding:0 1.9rem 0 .95rem;border:0;border-radius:999px;font:600 .86rem 'Geist Variable',system-ui,sans-serif;color:var(--ink);cursor:pointer;background:var(--glass) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M2.5 4.5 6 8l3.5-3.5' fill='none' stroke='%231a0f14' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") no-repeat right .7rem center/.7rem}
+  .dd select:hover{background-color:var(--blush)}
+  .app .st{width:2.15rem;height:2.15rem;padding:0;border-radius:50%;background:var(--glass);display:grid;place-items:center;flex:none}.st svg{width:.95rem;height:.95rem;fill:none;stroke:var(--soft);stroke-width:2;stroke-linejoin:round}.st[aria-pressed=true] svg{fill:var(--pink2);stroke:var(--pink2)}.app .st:hover{background:var(--blush)}
+}
+/* The balance card: one big number on a white card, with the seal faint behind it. */
+.w-mark{position:absolute;right:-3.4rem;top:-3.6rem;opacity:.05;pointer-events:none}
+.wallet .w-total{font-size:clamp(2.9rem,3.4vw,3.7rem);letter-spacing:-.055em;transition:filter .25s}
+.w-chain{display:flex;align-items:center;justify-content:space-between;gap:1rem;font-size:.9rem;cursor:pointer;position:relative;margin-top:.15rem}
+.w-chain input{position:absolute;opacity:0;width:1px;height:1px}.w-chain i{flex:none;width:2.7rem;height:1.55rem;border-radius:999px;background:rgba(255,255,255,.16);position:relative;transition:background .2s}
+.w-chain i::after{content:"";position:absolute;left:.2rem;top:.2rem;width:1.15rem;height:1.15rem;border-radius:50%;background:var(--glass);transition:transform .2s cubic-bezier(.3,1.4,.5,1)}
+.w-chain input:checked+i{background:var(--pink)}.w-chain input:checked+i::after{transform:translateX(1.15rem);background:#1a0f14}.w-chain input:focus-visible+i{outline:2.5px solid currentColor;outline-offset:3px}
+.wallet.seen .w-total{filter:blur(.6rem);user-select:none}.wallet.seen :is(.w-split,.w-legend,.w-coins,.w-k){filter:blur(.4rem);pointer-events:none;user-select:none}
+html:not(.dark):not(.midnight) .wallet.card.ink,html:not(.dark):not(.midnight) .side>.wallet.card.ink{background:#fff;color:var(--ink)}
+html:not(.dark):not(.midnight) .wallet{--wl:var(--line)}
+html:not(.dark):not(.midnight) .wallet .w-k{background:var(--glass)}
+html:not(.dark):not(.midnight) .wallet .w-split i:first-child,html:not(.dark):not(.midnight) .wallet .w-legend .a{background:var(--ink)}
+html:not(.dark):not(.midnight) .wallet .w-coins{border-top-color:var(--line)}html:not(.dark):not(.midnight) .wallet .w-coins button,html:not(.dark):not(.midnight) .wallet .w-ferry{color:var(--ink)}
+html:not(.dark):not(.midnight) .wallet .w-sub .up{color:var(--up)}html:not(.dark):not(.midnight) .wallet .w-sub .down{color:var(--down)}
+html:not(.dark):not(.midnight) .wallet .two button{background:var(--pink)!important;color:var(--ink)}
+html:not(.dark):not(.midnight) .wallet .two button:last-child{background:none!important;box-shadow:inset 0 0 0 1.5px var(--ink);color:var(--ink)}
+html:not(.dark):not(.midnight) .w-chain i{background:var(--line2)}html:not(.dark):not(.midnight) .w-chain i::after{background:#fff}
+@media(prefers-reduced-motion:reduce){.w-chain i,.w-chain i::after,.wallet .w-total{transition:none}}
