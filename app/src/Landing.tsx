@@ -17,41 +17,17 @@ function useCap() {
 /** One line of a headline, behind a mask it rises out of. */
 const L = ({ children }: { children: React.ReactNode }) => <span className="ln"><i>{children}</i></span>
 
-/** The headline, laid out exactly as the stage lays it out, so copies of it line up to the pixel. */
-const Line = ({ echo, enter }: { echo?: boolean; enter?: () => void }) => <div className={`stage-copy ${echo ? 'echo' : 'real'}`} aria-hidden={echo || undefined}>
-  <h1><L><span className="w1">Trade</span> behind</L><L>the glass.</L></h1>
-  <div className="lede"><p>The post-quantum private trading terminal on Robinhood Chain.</p>
-    <div className="cta"><button className="go" tabIndex={echo ? -1 : undefined} onClick={enter}>Enter Sorien</button></div></div>
-</div>
-
-/** The hero says what it shows: a pane of ribbed glass stands over the headline, and the words behind it bend. Move, and the pane moves. */
 function Hero({ enter }: { enter: () => void }) {
-  const cv = useRef<HTMLCanvasElement>(null), stage = useRef<HTMLDivElement>(null), [gl, setGl] = useState(true)
+  const cv = useRef<HTMLCanvasElement>(null), [gl, setGl] = useState(true)
   useEffect(() => { const stop = startRings(cv.current!, still); if (!stop) setGl(false); return stop ?? undefined }, [])
-  useEffect(() => {
-    const el = stage.current!, word = el.querySelector<HTMLElement>('.clear .w1')!
-    let raf = 0, t = still ? 0 : el.offsetWidth, aim = 0, shown = true; const t0 = performance.now()
-    const measure = () => { const s = el.getBoundingClientRect(), w = word.getBoundingClientRect(); el.style.setProperty('--sx', `${Math.round(w.right - s.left + w.height * .1)}px`) }
-    const move = (e: PointerEvent) => { const r = el.getBoundingClientRect(); aim = ((e.clientX - r.left) / r.width - .5) * -Math.min(140, r.width * .1) }
-    const frame = (now: number) => {
-      raf = 0; if (!shown) return
-      const k = Math.min(1, Math.max(0, (now - t0 - 900) / 1500)), idle = Math.sin(now / 2600) * Math.min(18, el.offsetWidth * .02)
-      // The pane arrives once, then follows the pointer or sways a little on its own.
-      t = k < 1 ? el.offsetWidth * (1 - k) ** 3 : t + ((aim || idle) - t) * .06
-      el.style.setProperty('--t', `${t.toFixed(1)}px`); raf = requestAnimationFrame(frame)
-    }
-    measure(); void document.fonts.ready.then(measure)
-    const ro = new ResizeObserver(measure); ro.observe(el)
-    const io = new IntersectionObserver(([e]) => { shown = e.isIntersecting; if (shown && !raf && !still) raf = requestAnimationFrame(frame) }); io.observe(el)
-    if (still) el.style.setProperty('--t', '0px'); else { raf = requestAnimationFrame(frame); el.addEventListener('pointermove', move) }
-    return () => { cancelAnimationFrame(raf); ro.disconnect(); io.disconnect(); el.removeEventListener('pointermove', move) }
-  }, [])
   return <section className="hero">
-    <div className="stage" ref={stage}>
+    <div className="stage">
       {gl ? <canvas ref={cv} className="rings" aria-hidden="true" /> : <div className="rings still" aria-hidden="true" />}
-      <div className="clear"><Line echo /></div>
-      <div className="slab" aria-hidden="true">{Array.from({ length: 72 }, (_, i) => <span key={i} className="rib" style={{ '--i': i } as React.CSSProperties}><span><Line echo /></span></span>)}</div>
-      <Line enter={enter} />
+      <div className="stage-copy">
+        <h1><L>Trade behind</L><L>the glass.</L></h1>
+        <div className="lede"><p>The post-quantum private trading terminal on Robinhood Chain.</p>
+          <div className="cta"><button className="go" onClick={enter}>Enter Sorien</button></div></div>
+      </div>
     </div>
   </section>
 }
