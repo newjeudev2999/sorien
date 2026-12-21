@@ -65,7 +65,8 @@ class Store {
   bump() { this.v++; this.subs.forEach(f => f()) }
 
   async start() {
-    this.cfg = await (await fetch('/config.json')).json(); if (this.cfg.sizes?.length) SIZES = this.cfg.sizes
+    const early = (globalThis as { __early?: { cfg?: Promise<unknown> } }).__early
+    this.cfg = (early?.cfg && await early.cfg.catch(() => null)) || await (await fetch('/config.json')).json(); if (this.cfg.sizes?.length) SIZES = this.cfg.sizes
     const chain = defineChain({ id: this.cfg.chainId, name: 'Robinhood Chain', nativeCurrency: { name: 'ETH', symbol: 'ETH', decimals: 18 }, rpcUrls: { default: { http: [this.cfg.rpc] } } })
     this.pub = createPublicClient({ chain, transport: http(this.cfg.rpc) }) as PublicClient
     if (this.cfg.contracts) this.chain = new Chain(this.pub, this.cfg.contracts, this.cfg.chainId)
@@ -75,6 +76,8 @@ class Store {
   private direct?: ReturnType<typeof createMarket>
   /** Reads market data from this site's own feed. If the feed is busy or down, the same data is read straight from its sources on this device, so lists and charts keep working. */
   private async feed(path: string): Promise<{ ok: boolean; json: () => Promise<any> }> {
+    const early = (globalThis as { __early?: { coins?: Promise<Response> | null } }).__early
+    if (early?.coins && path === '/tokens?sort=trending&limit=100') { const p = early.coins; early.coins = null; try { const r = await p; if (r.ok) return r } catch { /* ask again below */ } }
     try { const r = await fetch(`${this.api}/api${path}`); if (r.ok || (r.status < 500 && r.status !== 429)) return r } catch { /* fall through to the sources */ }
     const { manager, launchHook } = this.cfg ?? {}; if (!manager || !launchHook) return { ok: false, json: async () => ({}) }
     this.direct ??= createMarket({ manager, launchHook })

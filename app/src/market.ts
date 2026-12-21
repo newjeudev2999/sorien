@@ -7,6 +7,8 @@ export type MarketCfg = { manager: string; launchHook: string; network?: string;
 type Json = Record<string, any>
 const G = 'https://api.geckoterminal.com/api/v2', K = 'https://api.coingecko.com/api/v3/onchain'
 const ZERO = '0x0000000000000000000000000000000000000000', DEAD = '0x000000000000000000000000000000000000dead'
+/** A small square copy of a picture. Launch pictures are often over a thousand pixels wide and a list shows dozens of them. */
+export const thumb = (u: string) => `https://wsrv.nl/?url=${encodeURIComponent(u)}&w=128&h=128&fit=cover&output=webp`
 const isAddr = (s: string) => /^0x[0-9a-f]{40}$/.test(s)
 const IV: Record<string, [string, number]> = { '1m': ['minute', 1], '5m': ['minute', 5], '15m': ['minute', 15], '1h': ['hour', 1], '4h': ['hour', 4], '1d': ['day', 1] }
 
@@ -46,7 +48,7 @@ export function createMarket(cfg: MarketCfg, fetcher: typeof fetch = fetch, own?
     if (!t || !isAddr(address) || String(a.address).toLowerCase() !== poolId(address)) return null // only coins the vault can actually trade
     const tx = a.transactions ?? {}, n = (x: unknown) => (x == null || !Number.isFinite(+x) ? 0 : +x)
     return {
-      address, name: String(t.name ?? ''), symbol: String(t.symbol ?? ''), imageUrl: t.image_url && /^https:/.test(t.image_url) && !/missing/.test(t.image_url) ? t.image_url : `/api/tokens/${address}/image?v=2`,
+      address, name: String(t.name ?? ''), symbol: String(t.symbol ?? ''), imageUrl: t.image_url && /^https:/.test(t.image_url) && !/missing/.test(t.image_url) ? thumb(t.image_url) : `/api/tokens/${address}/image?v=3`,
       priceUsd: n(a.base_token_price_usd), price: String(a.base_token_price_quote_token ?? a.base_token_price_native_currency ?? '0'), marketCapUsd: n(a.market_cap_usd ?? a.fdv_usd),
       volume24hUsd: n(a.volume_usd?.h24), volume1hUsd: n(a.volume_usd?.h1), change24hPct: a.price_change_percentage?.h24 == null ? null : n(a.price_change_percentage.h24),
       traders1h: n(tx.h1?.unique_traders ?? n(tx.h1?.buyers) + n(tx.h1?.sellers)), swaps: n(tx.h24?.buys) + n(tx.h24?.sells), launchedAt: Date.parse(a.pool_created_at) || undefined,
@@ -143,7 +145,7 @@ export function createMarket(cfg: MarketCfg, fetcher: typeof fetch = fetch, own?
     const a = m[1]?.toLowerCase()
     try {
       if (!a) return { status: 200, body: await tokens(q), ttl: 20 }
-      if (m[2] === 'image') { const to = await picture(a); return to ? { status: 302, body: '', ttl: 604800, to } : { status: 404, body: { error: 'No picture' }, ttl: 3600 } }
+      if (m[2] === 'image') { const to = await picture(a); return to ? { status: 302, body: '', ttl: 604800, to: thumb(to) } : { status: 404, body: { error: 'No picture' }, ttl: 3600 } }
       if (m[2] === 'trades') return { status: 200, body: await trades(a), ttl: 12 }
       if (m[2] === 'candles') return { status: 200, body: await candles(a, q.get('interval') ?? '1m'), ttl: (q.get('interval') ?? '1m') === '1m' ? 30 : 120 }
       if (m[2] === 'holders') return { status: 200, body: await holders(a, Math.min(50, Number(q.get('limit')) || 10)), ttl: 30 }

@@ -9,6 +9,9 @@ import { Landing } from './Landing'
 // The trading screen, the proofs and the chain code live in their own file. The landing page never waits for them.
 const load = () => import('./App'), Terminal = lazy(load)
 const hasAccount = () => { try { return localStorage.getItem('sorien.passkey') === '1' } catch { return false } }
+function view0() { return location.hash === '#docs' ? 'docs' : location.hash === '#app' || (hasAccount() && !location.hash) ? 'app' : 'home' }
+// Someone heading straight for the terminal needs the coin list first. It is asked for now, while the rest of the app is still downloading.
+if (view0() === 'app') { (globalThis as { __early?: unknown }).__early = { cfg: fetch('/config.json').then(r => r.json()), coins: fetch('/api/tokens?sort=trending&limit=100') }; void load() }
 const Docs = lazy(() => import('./Docs'))
 const view = () => (location.hash === '#docs' ? 'docs' : location.hash === '#app' || (hasAccount() && !location.hash) ? 'app' : 'home')
 

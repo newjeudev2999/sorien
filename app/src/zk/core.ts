@@ -1,5 +1,5 @@
 // Must match stark/stark.c and contracts/src/SorienVault.sol exactly. Poseidon here is a hash over a prime field. No curve is involved.
-import { poseidon2 } from 'poseidon-lite'
+import { poseidon2 } from 'poseidon-lite/poseidon2'
 import { ml_kem768 } from '@noble/post-quantum/ml-kem.js'
 import nacl from 'tweetnacl'
 import { bytesToHex, concat, encodeAbiParameters, getAddress, hexToBytes, keccak256, pad, toBytes, toHex, type Hex } from 'viem'
