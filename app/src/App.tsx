@@ -126,7 +126,7 @@ function Chart({ coin }: { coin: Coin }) {
     const load = async (fit: boolean) => {
       try {
         const c = await store.candles(coin.address, iv); if (!live) return; const k = M
-        const real = c.map(x => ({ time: Math.floor(x.t / 1000), o: +x.open * k, h: +x.high * k, l: +x.low * k, c: +x.close * k, v: (Number((x as { volumeQuote?: string }).volumeQuote ?? 0) / 1e18) * VK })) // volume comes in ETH's smallest unit
+        const real = c.filter(x => x.t > 1e12 && +x.close > 0).sort((a, b) => a.t - b.t).filter((x, i, a) => !i || x.t !== a[i - 1].t).map(x => ({ time: Math.floor(x.t / 1000), o: +x.open * k, h: +x.high * k, l: +x.low * k, c: +x.close * k, v: (Number((x as { volumeQuote?: string }).volumeQuote ?? 0) / 1e18) * VK })) // volume comes in ETH's smallest unit
         // A quiet coin only has a candle where someone traded. The price is carried across the gaps and up to now, so the line never shrinks to a dot.
         const step = SECS[iv], end = Math.floor(Date.now() / 1000 / step) * step, from = end - 1500 * step, rows: typeof real = []
         for (let i = 0; i < real.length; i++) {

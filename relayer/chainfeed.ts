@@ -14,7 +14,7 @@ export function createChainFeed(o: { rpc: string; manager: string; poolId: (toke
   const go = o.fetcher ?? fetch, mem = new Map<string, State>(), busy = new Map<string, Promise<State>>()
   async function rpc(calls: [string, unknown[]][]): Promise<Json[]> {
     const out: Json[] = []
-    for (let i = 0; i < calls.length; i += 40) { // the node takes requests in batches, so they go in modest ones
+    for (let i = 0; i < calls.length; i += 25) { // the node takes requests in batches, so they go in modest ones
       const part = calls.slice(i, i + 25), body = JSON.stringify(part.map(([method, params], k) => ({ jsonrpc: '2.0', id: k, method, params })))
       let r = await go(o.rpc, { method: 'POST', headers: { 'content-type': 'application/json' }, body })
       // The public node asks callers to slow down now and then. Wait and try again, a little longer each time.
@@ -42,7 +42,7 @@ export function createChainFeed(o: { rpc: string; manager: string; poolId: (toke
     for (let i = 1; i < 16; i++) marks.add(Math.round(from + ((near - from) * i) / 16))
     for (let i = 0; i < 56; i++) marks.add(Math.round(near + ((to - near) * i) / 56))
     const at = [...marks].sort((a, b) => a - b), rs = await rpc(at.map(b => ['eth_getBlockByNumber', [hex(b), false]])), ts = rs.map(r => parseInt(r.result?.timestamp ?? '0x0', 16))
-    if (ts.some(t => !t)) throw new Error('no block time')
+    if (ts.length !== at.length || ts.some(t => !t)) throw new Error('no block time')
     return (b: number) => { let i = 1; while (i < at.length - 1 && at[i] < b) i++; const a0 = at[i - 1], a1 = at[i]; return ts[i - 1] + (a1 === a0 ? 0 : ((ts[i] - ts[i - 1]) * (b - a0)) / (a1 - a0)) }
   }
   function put(arr: Candle[], size: number, t: number, p: number, v: number) {
@@ -51,7 +51,7 @@ export function createChainFeed(o: { rpc: string; manager: string; poolId: (toke
     else { const open = last ? last[4] : p; arr.push([b, open, Math.max(open, p), Math.min(open, p), p, v]) }
   }
   async function read(token: string): Promise<State> {
-    const key = `sorien:feed:1:${token}`
+    const key = `sorien:feed:2:${token}`
     let s: State | null = mem.get(key) ?? null
     if (!s) { const saved = await kv(['GET', key]).catch(() => null); if (typeof saved === 'string') try { s = JSON.parse(saved) } catch { /* start again */ } }
     const latest = parseInt((await rpc([['eth_blockNumber', []]]))[0].result, 16); if (!latest) throw new Error('no block')
@@ -64,6 +64,7 @@ export function createChainFeed(o: { rpc: string; manager: string; poolId: (toke
         const d = String(l.data).slice(2), word = (i: number) => BigInt(`0x${d.slice(i * 64, i * 64 + 64)}`), eth = word(0), root = word(2); if (!root) continue
         // The pool states its price as a square root. Squared and turned over, it is ETH for one coin.
         const price = Number(((1n << 192n) * 10n ** 27n) / (root * root)) / 1e27, paid = eth >> 255n ? (1n << 256n) - eth : eth, t = when(parseInt(l.blockNumber, 16))
+        if (!Number.isFinite(t) || !Number.isFinite(price) || t < 1e9) throw new Error('bad block time')
         put(s.m1, 60, t, price, Number(paid) / 1e18); put(s.m15, 900, t, price, Number(paid) / 1e18)
       }
     }
@@ -77,6 +78,6 @@ export function createChainFeed(o: { rpc: string; manager: string; poolId: (toke
     let job = busy.get(k); if (!job) { job = read(k).finally(() => busy.delete(k)); busy.set(k, job) }
     const base = (await job)[tier]; if (!base.length) return null
     const out: Candle[] = []; for (const c of base) { const b = Math.floor(c[0] / size) * size, last = out[out.length - 1]; if (last && last[0] === b) { last[2] = Math.max(last[2], c[2]); last[3] = Math.min(last[3], c[3]); last[4] = c[4]; last[5] += c[5] } else out.push([b, c[1], c[2], c[3], c[4], c[5]]) }
-    return out.slice(-300)
+    return out.filter(c => c[0] > 1e9 && c.every(Number.isFinite)).sort((a, b) => a[0] - b[0]).slice(-300)
   }
 }
