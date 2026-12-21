@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { SEAL, Seal, WORD, Wordmark } from './brand'
 import { INK, PINK, startGlass, type Painter } from './glass'
 import { startRings } from './rings'
+import { startMotion } from './motion'
 
 const still = typeof matchMedia !== 'undefined' && matchMedia('(prefers-reduced-motion: reduce)').matches
 const eth = (x?: bigint) => (x == null ? '…' : (Number(x) / 1e18).toLocaleString(undefined, { maximumFractionDigits: 2 }))
@@ -12,6 +13,9 @@ function useCap() {
   return cap
 }
 
+/** One line of a headline, behind a mask it rises out of. */
+const L = ({ children }: { children: React.ReactNode }) => <span className="ln"><i>{children}</i></span>
+
 function Hero({ enter }: { enter: () => void }) {
   const cv = useRef<HTMLCanvasElement>(null), [gl, setGl] = useState(true)
   useEffect(() => { const stop = startRings(cv.current!, still); if (!stop) setGl(false); return stop ?? undefined }, [])
@@ -19,7 +23,7 @@ function Hero({ enter }: { enter: () => void }) {
     <div className="stage">
       {gl ? <canvas ref={cv} className="rings" aria-hidden="true" /> : <div className="rings still" aria-hidden="true" />}
       <div className="stage-copy">
-        <h1>Trade behind<br />the glass.</h1>
+        <h1><L>Trade behind</L><L>the glass.</L></h1>
         <div className="lede"><p>The post-quantum private trading terminal on Robinhood Chain. Trade, hold and send privately, with proofs built on hashes instead of BN254 elliptic curves.</p>
           <div className="cta"><button className="go" onClick={enter}>Open Sorien</button></div></div>
       </div>
@@ -43,7 +47,7 @@ function End({ enter }: { enter: () => void }) {
   return <footer className="end">
     {gl ? <canvas ref={cv} className="glass" aria-hidden="true" /> : <Wordmark className="huge" h={300} />}
     <div className="end-copy">
-      <h2>Nobody's watching.<br />That's the point.</h2>
+      <h2><L>Nobody's watching.</L><L>That's the point.</L></h2>
       <button className="go" onClick={enter}>Open Sorien</button>
     </div>
   </footer>
@@ -59,21 +63,21 @@ function Frosted({ children, label }: { children: React.ReactNode; label: string
 
 function How() {
   return <section id="how" className="how">
-    <h2>Three moves.<br />None of them point back to you.</h2>
-    <div className="moves">
+    <h2><L>Three moves.</L><L>None of them point back to you.</L></h2>
+    <div className="moves"><i className="thread" aria-hidden="true" />
       <article><h3>In</h3><p>Every deposit gets an address that's used once. Sizes are fixed at 0.005, 0.02 or 0.05 ETH, so yours looks like everyone else's.</p>
         <Frosted label="Used once"><p className="mono">0x7c41…e09b</p><p className="sub">1.0 ETH received</p></Frosted></article>
       <article><h3>Inside</h3><p>Your browser makes a proof, and a relayer sends the trade. Gas comes out of the trade itself, so no wallet of yours ever signs.</p>
         <Frosted label="You"><p className="sub">Bought 2.4M LONGCAT</p><p className="mono">from 0x9f2d…41aa</p></Frosted></article>
       <article><h3>Out</h3><p>Withdrawals of the same size leave together on the ferry. On chain it's one boat, with every rider looking the same.</p>
-        <div className="ferry" aria-label="A ferry with five riders">{Array.from({ length: 5 }, (_, i) => <i key={i} style={{ animationDelay: `${i * .18}s` }} />)}</div></article>
+        <div className="ferry" aria-label="A ferry with five riders">{Array.from({ length: 5 }, (_, i) => <i key={i} style={{ animationDelay: `${i * .18}s` }} />)}<s /></div></article>
     </div>
   </section>
 }
 
 function Quantum() {
   return <section className="agent quantum">
-    <div><h2>Private by default.<br />Post-quantum<br />by design.</h2>
+    <div><h2><L>Private by default.</L><L>Post-quantum</L><L>by design.</L></h2>
       <p>Most crypto privacy runs on BN254, a curve the Ethereum Foundation now calls insecure. Sorien never used it. Every proof here is made from hashes alone, right on your phone.</p></div>
     <ul className="perm" aria-label="What Sorien's proofs rest on">
       <li className="no"><span>Elliptic curves</span><b>None</b></li><li className="no"><span>BN254</span><b>None</b></li><li className="no"><span>Trusted setup</span><b>None</b></li><li>Hashes<b>Only</b></li>
@@ -83,7 +87,7 @@ function Quantum() {
 
 function Agent() {
   return <section className="agent">
-    <div><h2>Give an agent the wheel.<br />Keep the keys.</h2>
+    <div><h2><L>Give an agent the wheel.</L><L>Keep the keys.</L></h2>
       <p>Move some ETH into a pocket and let an auto-trader work it. Its key can buy and sell. The proof itself stops it from withdrawing or sending your money anywhere.</p></div>
     <ul className="perm" aria-label="What the agent can do">
       <li>Buy coins<b>Yes</b></li><li>Sell coins<b>Yes</b></li><li className="no"><span>Withdraw</span><b>Never</b></li><li className="no"><span>Send to anyone</span><b>Never</b></li>
@@ -105,16 +109,26 @@ const FAQ: [string, (cap?: bigint) => React.ReactNode][] = [
 function Faq() {
   const cap = useCap()
   return <section id="faq" className="faq">
-    <h2>Questions,<br />answered plainly.</h2>
+    <h2><L>Questions,</L><L>answered plainly.</L></h2>
     <div>{FAQ.map(([q, a]) => <details key={q}><summary>{q}</summary><p>{a(cap)}</p></details>)}</div>
   </section>
 }
 
+/** The page's own line, passing behind two panes of ribbed glass. It only reads clearly in the gap between them. */
+function Band() {
+  return <div className="band" aria-hidden="true"><div className="band-track">{Array.from({ length: 6 }, (_, i) => <span key={i}>Trade behind the glass.</span>)}</div><i className="l" /><i className="r" /></div>
+}
+
 export function Landing({ enter }: { enter: () => void }) {
-  return <div className="landing">
+  const root = useRef<HTMLDivElement>(null)
+  useEffect(() => startMotion(root.current!, still), [])
+  return <div className="landing" ref={root}>
+    <div className="veil" aria-hidden="true"><Seal s={84} /></div>
+    <svg width="0" height="0" style={{ position: 'absolute' }} aria-hidden="true"><filter id="reed" x="-6%" y="-12%" width="112%" height="124%" colorInterpolationFilters="sRGB"><feTurbulence type="fractalNoise" baseFrequency="0.05 0.0006" numOctaves="1" seed="11" result="n" /><feDisplacementMap in="SourceGraphic" in2="n" scale="0" xChannelSelector="R" yChannelSelector="G" /></filter></svg>
     <header className="top"><a href="#" className="brand" aria-label="Sorien home"><Seal s={34} /><Wordmark h={20} /></a>
       <nav><a href="#how">How it works</a><a href="#faq">Questions</a><button className="go small" onClick={enter}>Open Sorien</button></nav></header>
-    <Hero enter={enter} /><How /><Quantum /><Agent /><Faq />
-    <End enter={enter} />
+    <Hero enter={enter} />
+    <div className="sheet"><How /><Quantum /><Agent /><Band /><Faq />
+      <End enter={enter} /></div>
   </div>
 }
