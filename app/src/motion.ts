@@ -35,9 +35,9 @@ export function startMotion(root: HTMLElement, still: boolean) {
   const io = new IntersectionObserver(es => { for (const e of es) if (e.isIntersecting) {
     const el = e.target as HTMLElement; el.classList.add('lit'); io.unobserve(el)
     if (el.tagName === 'H2') settle(el)
-    if (el.classList.contains('perm')) el.querySelectorAll<HTMLElement>('b').forEach((b, i) => decode(b, 250 + i * 130))
+    if (el.classList.contains('perm') || el.classList.contains('nones')) el.querySelectorAll<HTMLElement>('b').forEach((b, i) => decode(b, 250 + i * 130))
   } }, { rootMargin: '0px 0px -14% 0px' })
-  root.querySelectorAll('h2, .rv, .perm, .mv, .sw, .curve, .faq details, .band').forEach(e => io.observe(e)); off.push(() => io.disconnect())
+  root.querySelectorAll('h2, .rv, .perm, .nones, .mv, .sw, .faq details, .band').forEach(e => io.observe(e)); off.push(() => io.disconnect())
 
   // One scroll reader drives everything tied to position.
   const hero = root.querySelector<HTMLElement>('.hero'), moves = root.querySelector<HTMLElement>('.moves'), band = root.querySelector<HTMLElement>('.band')

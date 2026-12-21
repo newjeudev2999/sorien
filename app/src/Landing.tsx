@@ -3,6 +3,7 @@ import { SEAL, Seal, WORD, Wordmark } from './brand'
 import { INK, PINK, startGlass, type Painter } from './glass'
 import { startRings } from './rings'
 import { startMotion } from './motion'
+import { startHashWall } from './hashwall'
 
 const still = typeof matchMedia !== 'undefined' && matchMedia('(prefers-reduced-motion: reduce)').matches
 const eth = (x?: bigint) => (x == null ? '…' : (Number(x) / 1e18).toLocaleString(undefined, { maximumFractionDigits: 2 }))
@@ -96,16 +97,13 @@ function How() {
   </section>
 }
 
-const hash = () => Array.from({ length: 12 }, () => Math.floor(Math.random() * 65536).toString(16).padStart(4, '0')).join(' ')
 function Quantum() {
-  const [h, set] = useState(hash)
-  useEffect(() => { if (still) return; const t = setInterval(() => set(hash()), 900); return () => clearInterval(t) }, [])
+  const cv = useRef<HTMLCanvasElement>(null)
+  useEffect(() => startHashWall(cv.current!, ['Hashes', 'only.'], still) ?? undefined, [])
   return <section className="proofs">
-    <svg className="curve" viewBox="0 0 560 580" aria-hidden="true"><path pathLength={1} d="M589 -51L583 -43L577 -35L571 -26L564 -18L558 -10L552 -2L546 5L540 13L533 20L527 28L521 35L515 42L509 49L503 56L496 62L490 69L484 75L478 81L472 87L465 93L459 98L453 104L447 109L441 114L435 119L428 123L422 128L416 132L410 136L404 139L397 143L391 146L385 149L379 152L373 154L366 156L360 158L354 160L348 162L342 163L336 164L329 165L323 166L317 167L311 168L305 168L298 168L292 168L286 169L280 169L274 169L268 169L261 169L255 169L249 169L243 169L237 169L230 169L224 170L218 170L212 171L206 171L200 172L193 173L187 175L181 176L175 178L169 180L162 183L156 186L150 189L144 193L138 197L132 202L125 208L119 216L113 224L107 235L101 251L94 289L94 291L101 329L107 345L113 356L119 364L125 372L132 378L138 383L144 387L150 391L156 394L162 397L169 400L175 402L181 404L187 405L193 407L200 408L206 409L212 409L218 410L224 410L230 411L237 411L243 411L249 411L255 411L261 411L268 411L274 411L280 411L286 411L292 412L298 412L305 412L311 412L317 413L323 414L329 415L336 416L342 417L348 418L354 420L360 422L366 424L373 426L379 428L385 431L391 434L397 437L404 441L410 444L416 448L422 452L428 457L435 461L441 466L447 471L453 476L459 482L465 487L472 493L478 499L484 505L490 511L496 518L503 524L509 531L515 538L521 545L527 552L533 560L540 567L546 575L552 582L558 590L564 598L571 606L577 615L583 623L589 631" /><text x="512" y="560" textAnchor="end">y² = x³ + 3</text></svg>
     <h2><L>Private by default.</L><L>Post-quantum</L><L>by design.</L></h2>
-    <ul className="perm rows" aria-label="What Sorien's proofs rest on">
-      <li className="no"><span>Elliptic curves</span><b>None</b></li><li className="no"><span>BN254</span><b>None</b></li><li className="no"><span>Trusted setup</span><b>None</b></li><li><span>Hashes</span><em aria-hidden="true">{h}</em><b>Only</b></li>
-    </ul>
+    <canvas ref={cv} className="hashes" role="img" aria-label="Hashes only." />
+    <ul className="nones" aria-label="What Sorien's proofs leave out"><li><span>Elliptic curves</span><b>None</b></li><li><span>BN254</span><b>None</b></li><li><span>Trusted setup</span><b>None</b></li></ul>
   </section>
 }
 
