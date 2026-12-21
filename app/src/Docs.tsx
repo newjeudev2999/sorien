@@ -1,0 +1,68 @@
+import { useEffect, useState } from 'react'
+import { Seal, Wordmark } from './brand'
+
+const SCAN = 'https://robinhoodchain.blockscout.com/address/'
+type Contracts = { vault: string; gate: string; adapter: string }
+
+/** Everything the landing page leaves out, in plain words. One page, one list of sections on the side. */
+const DOCS: [id: string, title: string, body: (c?: Contracts) => React.ReactNode][] = [
+  ['what', 'What Sorien is', () => <>
+    <p>Sorien is a private trading terminal on Robinhood Chain. You put ETH into a shared vault and trade coins from inside it. The chain sees the vault trading. It doesn't see which trades, deposits or withdrawals are yours.</p>
+    <p>Every proof is made from hashes alone. There's no elliptic curve in them and no trusted setup.</p></>],
+  ['in', 'In: deposits', () => <>
+    <p>Each deposit gets its own address, worked out on your device and used once. ETH sent there can only become your private balance or go back to a refund wallet you choose.</p>
+    <p>Deposits come in fixed sizes: 0.005, 0.02 and 0.05 ETH. If everyone uses the same sizes, a deposit can't be matched to a withdrawal by its amount.</p></>],
+  ['inside', 'Inside: trades', () => <>
+    <p>When you buy or sell, your browser makes a proof that you own enough to pay for the trade. A relayer sends it from its own wallet, and the vault swaps in the coin's own pool. No wallet of yours signs anything.</p>
+    <p>Sorien trades launchpad coins paired with ETH. Coins that only live in other pools aren't supported yet.</p></>],
+  ['out', 'Out: withdrawals', () => <>
+    <p>Withdrawals of the same size leave together on the ferry. On chain it's one transaction with several identical riders. A ferry leaves once three people are aboard.</p>
+    <p>You can also leave alone, at once. That's faster, and easier to pick out.</p></>],
+  ['sees', 'What the chain sees', () => <>
+    <table><thead><tr><th>Public</th><th>Private</th></tr></thead><tbody>
+      <tr><td>Deposits: the wallet that paid and the size</td><td>Who made a trade</td></tr>
+      <tr><td>Trades: the coin and the size</td><td>Balances</td></tr>
+      <tr><td>Withdrawals: the wallet and the size</td><td>Private sends: who and how much</td></tr>
+    </tbody></table>
+    <p>The relayer sees your IP address and could match it to what you send it. It keeps no request logs. Privacy also depends on how many people use the vault. With a handful, it is weak.</p></>],
+  ['fees', 'Fees', () => <>
+    <p>The platform fee is 0%. Each trade pays its own network fee out of the trade itself, so you never need gas in a wallet. That fee is small, and the app shows it before you confirm.</p>
+    <p>The coin's pool charges its own swap fee, set by the launchpad. You'd pay the same trading there directly. It isn't Sorien's and none of it comes to us.</p></>],
+  ['proofs', 'The proofs', () => <>
+    <p>Most crypto privacy runs on BN254, a curve the Ethereum Foundation now calls insecure. Sorien's proofs don't use it. They're hash-based, about 87 KB each, and your device makes one in a few seconds.</p>
+    <p>Notes you send to someone else are locked with both X25519 and ML-KEM, NIST's post-quantum standard. Both have to be broken to read one.</p>
+    <p>The wallets on Robinhood Chain still sign with ECDSA, like every EVM chain. That part is the chain's to upgrade. The vault's owner key and the deposit refund keys are ECDSA today too.</p></>],
+  ['safety', 'Is it safe?', () => <>
+    <p>We wrote the proof system ourselves and nobody outside has audited it yet. A bug in it could empty the vault.</p>
+    <p>So the vault is capped at 20 ETH, a limit fixed when it was deployed that nobody can raise. Only a quarter of the vault, or 0.25 ETH if that's more, can leave in any hour. Only put in what you can afford to lose.</p></>],
+  ['account', 'Your account', () => <>
+    <p>Your account is a passkey. There's no email, no seed phrase and no wallet to connect. If the passkey syncs through iCloud Keychain or Google Password Manager, any of your devices opens the account.</p>
+    <p>If the passkey itself is gone, so is the balance. Nobody can reset it, because nobody else ever has it.</p></>],
+  ['agent', 'The agent', () => <>
+    <p>You can move some ETH into a pocket and let an auto-trader work it. Its key can buy and sell. The proof itself stops it from withdrawing or sending your money anywhere.</p>
+    <p>It isn't an AI yet. Today it follows rules you set, like buying a dip, and it runs while the tab is open.</p></>],
+  ['owner', 'What we can and can\'t do', () => <>
+    <p>The owner can pause new deposits and trades, change the vault limit up to the fixed cap, set a fee of at most 1%, and set how many riders a ferry needs.</p>
+    <p>The owner can't move funds, touch a balance or stop a withdrawal.</p>
+    <p>If Sorien disappears, the vault keeps running on Robinhood Chain. The code is open, so anyone can run the site and its relayer, and your passkey still opens your balance.</p></>],
+  ['contracts', 'Contracts', c => <>
+    <p>Robinhood Chain, chain ID 4663.</p>
+    {c ? <dl>{([['Vault', c.vault], ['Deposit gate', c.gate], ['Swap adapter', c.adapter]] as const).map(([n, a]) => <div key={n}><dt>{n}</dt><dd><a href={SCAN + a} target="_blank" rel="noreferrer">{a}</a></dd></div>)}</dl> : <p>Loading addresses.</p>}
+    <p>The source is at <a href="https://github.com/newjeudev2999/sorien" target="_blank" rel="noreferrer">github.com/newjeudev2999/sorien</a>.</p></>],
+]
+
+export default function Docs() {
+  const [c, set] = useState<Contracts>()
+  useEffect(() => { fetch('/config.json').then(r => r.json()).then(j => j.contracts && set(j.contracts)).catch(() => {}) }, [])
+  const go = (id: string) => document.getElementById(`d-${id}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+  return <div className="docs">
+    <header className="top"><a href="#home" className="brand" aria-label="Sorien home"><Seal s={34} /><Wordmark h={20} /></a>
+      <nav><a href="#home">Home</a><a className="go small" href="#app">Enter Sorien</a></nav></header>
+    <div className="docs-in">
+      <aside><ul>{DOCS.map(([id, t]) => <li key={id}><button onClick={() => go(id)}>{t}</button></li>)}</ul></aside>
+      <main><h1>Docs</h1>
+        {DOCS.map(([id, t, body]) => <section key={id} id={`d-${id}`}><h2>{t}</h2>{body(c)}</section>)}
+      </main>
+    </div>
+  </div>
+}

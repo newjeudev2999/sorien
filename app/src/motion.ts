@@ -32,14 +32,13 @@ export function startMotion(root: HTMLElement, still: boolean) {
   root.querySelectorAll('h2, .rv, .perm, .nones, .mv, .sw, .faq details, .band').forEach(e => io.observe(e)); off.push(() => io.disconnect())
 
   // One scroll reader drives everything tied to position.
-  const hero = root.querySelector<HTMLElement>('.hero'), moves = root.querySelector<HTMLElement>('.moves'), band = root.querySelector<HTMLElement>('.band')
+  const hero = root.querySelector<HTMLElement>('.hero'), moves = root.querySelector<HTMLElement>('.moves')
   let raf = 0, last = scrollY
   const fit = () => root.classList.toggle('stick', !!hero && hero.offsetHeight <= innerHeight)
   function read() {
     raf = 0; const y = scrollY, vh = innerHeight
     if (hero) root.style.setProperty('--h', clamp(y / hero.offsetHeight).toFixed(3))
     if (moves) { const r = moves.getBoundingClientRect(); root.style.setProperty('--m', clamp((vh * .78 - r.top) / (r.height * .9 + vh * .1)).toFixed(3)) }
-    if (band) { const r = band.getBoundingClientRect(); if (r.bottom > 0 && r.top < vh) band.style.setProperty('--b', `${((r.top - vh) * .35).toFixed(1)}px`) }
     root.classList.toggle('away', y > last && y > 400); last = y
   }
   const on = () => { raf ||= requestAnimationFrame(read) }, size = () => { fit(); on() }

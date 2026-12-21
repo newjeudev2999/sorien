@@ -24,14 +24,15 @@ function Hero({ enter }: { enter: () => void }) {
       <div className="stage-copy">
         <div><h1><L>Trade behind</L><L>the glass.</L></h1>
           <p className="line">The post-quantum private trading terminal on Robinhood Chain.</p></div>
-        <div className="cta"><button className="go" onClick={enter}>Enter Sorien</button></div>
+        <div className="cta"><span className="fee">0% platform fee</span><button className="go" onClick={enter}>Enter Sorien</button></div>
       </div>
     </div>
   </section>
 }
 
 function End({ enter }: { enter: () => void }) {
-  const cv = useRef<HTMLCanvasElement>(null), [gl, setGl] = useState(true)
+  const cv = useRef<HTMLCanvasElement>(null), [gl, setGl] = useState(true), [vault, setVault] = useState<string>()
+  useEffect(() => { fetch('/config.json').then(r => r.json()).then(j => setVault(j.contracts?.vault)).catch(() => {}) }, [])
   useEffect(() => {
     const word = new Path2D(WORD), seal = new Path2D(SEAL)
     const paint: Painter = (g, W, H) => {
@@ -49,6 +50,7 @@ function End({ enter }: { enter: () => void }) {
       <h2><L>Nobody's watching.</L><L>That's the point.</L></h2>
       <button className="go" onClick={enter}>Enter Sorien</button>
     </div>
+    <nav className="foot" aria-label="Sorien links"><a href="#docs">Docs</a><a href="https://github.com/newjeudev2999/sorien" target="_blank" rel="noreferrer">GitHub</a>{vault && <a href={`https://robinhoodchain.blockscout.com/address/${vault}`} target="_blank" rel="noreferrer">Vault contract</a>}</nav>
   </footer>
 }
 
@@ -117,27 +119,16 @@ function Agent() {
 }
 
 const FAQ: [string, (cap?: bigint) => React.ReactNode][] = [
-  ['What does the chain actually see?', () => <>ETH going into the vault in fixed sizes, the vault buying and selling coins, and withdrawals leaving together on the ferry. It doesn't see which deposit, trade or withdrawal is yours.</>],
-  ['What does it cost?', () => <>There's no platform fee. Each trade pays its own network fee out of the trade itself, so you never need gas in a wallet. No sign-up, no subscription.</>],
-  ['What if I lose my phone?', () => <>Your account is a passkey. If it syncs through iCloud Keychain or Google Password Manager, any of your devices opens it. If the passkey itself is gone, so is the balance. Nobody can reset it, not even us, because nobody else ever has it.</>],
-  ['Can you freeze or take my money?', () => <>No. We can pause new deposits and trades if something looks wrong, but we can't touch a balance or block a withdrawal.</>],
-  ['What if Sorien disappears?', () => <>The vault keeps running on Robinhood Chain without us. The code is open, so anyone can run the site and its relayer, and your passkey still opens your balance.</>],
-  ['Why only fixed sizes?', () => <>If everyone deposits the same sizes, a deposit can't be matched to a withdrawal by its amount. Odd amounts would give you away.</>],
-  ['Is it safe?', cap => <>The proofs use hashes only, with no elliptic curve and no trusted setup. But we wrote the proof system ourselves and nobody outside has audited it yet, so a bug could empty the vault. So the vault holds at most {cap ? <>{eth(cap)} ETH</> : 'a fixed amount'}, a limit set when it was deployed that nobody can raise, and only so much can leave in any hour. Only put in what you can afford to lose.</>],
-  ['Is Sorien post-quantum?', () => <>Its privacy is. The proofs use hashes only, and notes you send to someone else need both X25519 and ML-KEM, NIST's post-quantum standard, to open. The wallets on Robinhood Chain itself still use ECDSA, like every EVM chain, and that part is the chain's to upgrade.</>],
-  ['Is the agent an AI?', () => <>Not yet. Today it's an auto-trader that follows the rules you set, like buying a dip, and it runs while the tab is open. It can never withdraw or send your money.</>],
+  ['Is it safe?', cap => <>The proofs use hashes only, with no elliptic curve and no trusted setup. But we wrote the proof system ourselves and nobody outside has audited it yet, so a bug could empty the vault. So the vault holds at most {cap ? <>{eth(cap)} ETH</> : 'a fixed amount'}, a limit nobody can raise, and only so much can leave in any hour. Only put in what you can afford to lose.</>],
+  ['What does it cost?', () => <>The platform fee is 0%. Each trade pays its own network fee out of the trade itself, so you never need gas in a wallet. The coin's pool charges its own swap fee, the same as trading there directly.</>],
+  ['What if I lose my phone?', () => <>Your account is a passkey. If it syncs through iCloud Keychain or Google Password Manager, any of your devices opens it. If the passkey itself is gone, so is the balance. Nobody can reset it, because nobody else ever has it.</>],
 ]
 function Faq() {
   const cap = useCap()
   return <section id="faq" className="faq">
     <h2><L>Questions,</L><L>answered plainly.</L></h2>
-    <div>{FAQ.map(([q, a]) => <details key={q}><summary>{q}</summary><p>{a(cap)}</p></details>)}</div>
+    <div>{FAQ.map(([q, a]) => <details key={q}><summary>{q}</summary><p>{a(cap)}</p></details>)}<a className="more" href="#docs">Everything else is in the docs</a></div>
   </section>
-}
-
-/** The page's own line, passing behind two panes of ribbed glass. It only reads clearly in the gap between them. */
-function Band() {
-  return <div className="band" aria-hidden="true"><div className="band-track">{Array.from({ length: 6 }, (_, i) => <span key={i}>Trade behind the glass.</span>)}</div><i className="l" /><i className="r" /></div>
 }
 
 export function Landing({ enter }: { enter: () => void }) {
@@ -145,9 +136,9 @@ export function Landing({ enter }: { enter: () => void }) {
   useEffect(() => startMotion(root.current!, still), [])
   return <div className="landing" ref={root}>
     <header className="top"><a href="#" className="brand" aria-label="Sorien home"><Seal s={34} /><Wordmark h={20} /></a>
-      <nav><a href="#how">How it works</a><a href="#faq">Questions</a><button className="go small" onClick={enter}>Enter Sorien</button></nav></header>
+      <nav><a href="#how">How it works</a><a href="#docs">Docs</a><button className="go small" onClick={enter}>Enter Sorien</button></nav></header>
     <Hero enter={enter} />
-    <div className="sheet"><How /><Quantum /><Agent /><Band /><Faq />
+    <div className="sheet"><How /><Quantum /><Agent /><Faq />
       <End enter={enter} /></div>
   </div>
 }
