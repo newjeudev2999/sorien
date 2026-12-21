@@ -3,14 +3,17 @@ import type { IncomingMessage, ServerResponse } from 'node:http'
 import { createPublicClient, createWalletClient, defineChain, http, type Hex } from 'viem'
 import { privateKeyToAccount } from 'viem/accounts'
 import cfg from '../app/public/config.json'
-import { createMarket } from '../app/src/market'
+import { createMarket, poolIdOf } from '../app/src/market'
+import { createChainFeed } from './chainfeed'
 import { createRelayer, json } from './relayer'
 import { redisState } from './state'
 
 const env = (...names: string[]) => names.map(n => process.env[n]?.trim()).find(Boolean)
 // Vercel puts a prefix of your choice in front of storage settings.
 const ending = (...ends: string[]) => Object.keys(process.env).filter(k => ends.some(e => k.endsWith(e))).map(k => process.env[k]?.trim()).find(Boolean)
-const market = createMarket({ manager: cfg.manager, launchHook: cfg.launchHook })
+const kvUrl = ending('KV_REST_API_URL', 'REDIS_REST_URL'), kvToken = ending('KV_REST_API_TOKEN', 'REDIS_REST_TOKEN')
+const feed = createChainFeed({ rpc: cfg.rpc, manager: cfg.manager, poolId: t => poolIdOf(t, cfg.launchHook), kv: kvUrl && kvToken ? { url: kvUrl, token: kvToken } : undefined })
+const market = createMarket({ manager: cfg.manager, launchHook: cfg.launchHook }, fetch, feed)
 let missing: string[] = []
 let relayer: ReturnType<typeof createRelayer> | null = null
 function start() {

@@ -17,7 +17,11 @@ export function wei(x: unknown) {
   const [i, f = ''] = s.split('.'); return BigInt(i + f.padEnd(18, '0').slice(0, 18)).toString()
 }
 
-export function createMarket(cfg: MarketCfg, fetcher: typeof fetch = fetch) {
+/** The one pool a launchpad coin can trade in. The swap adapter works it out the same way. */
+export const poolIdOf = (token: string, hook: string) => keccak256(encodeAbiParameters([{ type: 'address' }, { type: 'address' }, { type: 'uint24' }, { type: 'int24' }, { type: 'address' }], [ZERO, token as Hex, 0, 200, hook as Hex]))
+type OwnCandles = (token: string, interval: string) => Promise<[number, number, number, number, number, number][] | null>
+
+export function createMarket(cfg: MarketCfg, fetcher: typeof fetch = fetch, own?: OwnCandles) {
   const N = `${G}/networks/${cfg.network ?? 'robinhood'}`, dex = cfg.dex ?? 'pons-v3', B = cfg.explorer ?? 'https://robinhoodchain.blockscout.com/api/v2'
   const hook = cfg.launchHook.toLowerCase(), manager = cfg.manager.toLowerCase()
   const mem = new Map<string, { at: number; v: Json }>()
@@ -71,6 +75,9 @@ export function createMarket(cfg: MarketCfg, fetcher: typeof fetch = fetch) {
   }
 
   async function candles(a: string, interval: string) {
+    // Our own candles, made from the chain, come first. The outside feed is the fallback.
+    const mine = own ? await own(a, interval).catch(() => null) : null
+    if (mine?.length) return { source: 'chain', candles: mine.map(([t, o, h, l, c, v]) => ({ t: t * 1000, open: String(o), high: String(h), low: String(l), close: String(c), volumeQuote: wei(v) })) }
     const [unit, every] = IV[interval] ?? IV['1m']
     const j = await get(`${N}/pools/${poolId(a)}/ohlcv/${unit}?aggregate=${every}&limit=300&currency=token`, unit === 'minute' ? 20 : 60)
     return { candles: ((j.data?.attributes?.ohlcv_list ?? []) as number[][]).map(([t, o, h, l, c, v]) => ({ t: t * 1000, open: String(o), high: String(h), low: String(l), close: String(c), volumeQuote: wei(v) })).sort((x, y) => x.t - y.t) }
