@@ -28,22 +28,25 @@ const Pic = ({ c }: { c: Coin }) => { const [bad, set] = useState(''); /* rememb
 const Chg = ({ v }: { v: number | null }) => (v == null ? <span className="chg">new</span> : <span className={`chg ${v >= 0 ? 'up' : 'down'}`}>{v >= 0 ? '+' : ''}{v.toFixed(1)}%</span>)
 
 const SORTS: [Sort, string][] = [['trending', 'Hot'], ['volume', 'Vol'], ['new', 'New'], ['gainers', 'Gainers'], ['losers', 'Losers'], ['mcap', 'Cap']]
-function Coins({ pick }: { pick: () => void }) {
+function Coins({ pick, wide, widen }: { pick: () => void; wide: boolean; widen: (w: boolean) => void }) {
   const s = useStore(), [q, setQ] = useShared('q', () => ''), [found, setFound] = useState<Coin[] | null>(null)
   useEffect(() => { if (q.trim().length < 2) { setFound(null); return } let live = true; const t = setTimeout(async () => { const r = await store.loadCoins(q.trim()); if (live) setFound(r) }, 250); return () => { live = false; clearTimeout(t) } }, [q])
   const watch = useWatch(), [starred, setStarred] = useState(false), [wl, setWl] = useState<Coin[]>([])
   useEffect(() => { if (!starred) return; let live = true; const f = () => store.byAddress(watch).then(x => live && setWl(watch.map(a => x.find(c => same(c.address, a))).filter(Boolean) as Coin[])); void f(); const t = setInterval(f, 15_000); return () => { live = false; clearInterval(t) } }, [starred, watch.join()])
   const list = found ?? (starred ? wl : s.coins), [quick, setQuick] = useShared('quick', quickPref.get), qa = useAction(), [busy, setBusy] = useState('')
   const quickBuy = (c: Coin) => { const w = toWei(quick); if (!w || !s.seed || s.step) return; setBusy(c.address); void qa.go(() => store.trade(c, true, w, 10), `Bought ${c.symbol} with ${quick} ETH.`).finally(() => setBusy('')) }
-  return <section className="coins" aria-label="Coins">
+  const th = (label: string, k?: Sort, k2?: Sort) => k ? <button className={s.sort === k || s.sort === k2 ? 'on' : ''} onClick={() => { setQ(''); setStarred(false); void store.sortBy(k2 && s.sort === k ? k2 : k) }}>{label}{s.sort === k ? ' ↓' : k2 && s.sort === k2 ? ' ↑' : ''}</button> : <span>{label}</span>
+  return <section className={wide ? 'coins widelist' : 'coins'} aria-label="Coins">
     <div className="lh"><h2>{found ? 'Results' : starred ? 'Watchlist' : 'Coins'}</h2>
       <label className="dd"><select aria-label="Sort coins" value={s.sort} onChange={e => { setQ(''); setStarred(false); void store.sortBy(e.target.value as Sort) }}>{SORTS.map(([k]) => <option key={k} value={k}>{SORT_NAMES[k]}</option>)}</select></label>
+      <button className="st grow" aria-pressed={wide} aria-label={wide ? 'Back to the chart' : 'Open the full coin list'} title={wide ? 'Back to the chart' : 'Full list (Esc)'} onClick={() => widen(!wide)}><svg viewBox="0 0 24 24" aria-hidden="true">{wide ? <path d="M14 5v5h5M10 19v-5H5M14 10l6-6M10 14l-6 6" /> : <path d="M15 4h5v5M9 20H4v-5M20 4l-6 6M4 20l6-6" />}</svg></button>
       <button className="st" aria-pressed={starred && !found} aria-label="Watchlist" title="Watchlist" onClick={() => { setQ(''); setStarred(!starred) }}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12 3.5 2.6 5.3 5.9.9-4.3 4.1 1 5.8-5.2-2.7-5.2 2.7 1-5.8-4.3-4.1 5.9-.9z" /></svg></button></div>
     <span className="search"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5" /><path d="m16 16 4 4" /></svg><input type="search" placeholder="Search coins or paste an address" value={q} onChange={e => setQ(e.target.value)} aria-label="Search coins" /></span><div className="sorts" role="tablist" aria-label="Sort coins"><button role="tab" className="star" aria-selected={starred && !found} aria-label="Watchlist" title="Watchlist" onClick={() => { setQ(''); setStarred(true) }}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12 3.5 2.6 5.3 5.9.9-4.3 4.1 1 5.8-5.2-2.7-5.2 2.7 1-5.8-4.3-4.1 5.9-.9z" /></svg></button>{SORTS.map(([k, l]) => <button key={k} role="tab" aria-selected={!found && !starred && s.sort === k} onClick={() => { setQ(''); setStarred(false); void store.sortBy(k) }}>{l}</button>)}</div>
     {s.seed && <label className="quick"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M13 3 5 14h6l-1 7 8-11h-6l1-7Z" /></svg><span>Quick buy</span><input inputMode="decimal" value={quick} aria-label="Quick buy amount in ETH" onChange={e => { setQuick(e.target.value); if (toWei(e.target.value)) quickPref.set(e.target.value) }} /><b>ETH</b></label>}
     {qa.say}{s.coinsError && <p className="note bad">{s.coinsError}</p>}
+    {wide && <div className="wth"><span>Coin</span>{th('Price')}{th('Market cap', 'mcap')}{th('Volume 24h', 'volume')}{th('Volume 1h')}{th('24h', 'gainers', 'losers')}{th('Liquidity')}{th('Age', 'new')}<span /></div>}
     <ul onScroll={e => { const u = e.currentTarget; if (!found && !starred && u.scrollTop + u.clientHeight > u.scrollHeight - 400) void store.loadMore() }}>{list.map(c => <li key={c.address}><button className={s.coin && same(c.address, s.coin.address) ? 'row on' : 'row'} onClick={() => { store.coin = c; store.bump(); pick() }}>
-      <Pic c={c} /><span className="sym"><b>{c.symbol}</b><small>{c.name}</small></span><span className="r"><b>{usd(c.marketCapUsd)}</b><Chg v={c.change24hPct} /></span></button>
+      <Pic c={c} /><span className="sym"><b>{c.symbol}</b><small>{c.name}</small></span>{wide ? <><span className="wc">{price(c.priceUsd)}</span><span className="wc"><b>{usd(c.marketCapUsd)}</b></span><span className="wc">{usd(c.volume24hUsd)}</span><span className="wc">{c.volume1hUsd != null ? usd(c.volume1hUsd) : ''}</span><span className="wc"><Chg v={c.change24hPct} /></span><span className="wc">{c.liquidityUsd ? usd(c.liquidityUsd) : ''}</span><span className="wc">{age(c.launchedAt)}</span></> : <span className="r"><b>{usd(c.marketCapUsd)}</b><Chg v={c.change24hPct} /></span>}</button>
       {s.seed && <button className="qb" disabled={!!s.step || !toWei(quick)} aria-label={`Quick buy ${c.symbol} with ${quick} ETH`} onClick={() => quickBuy(c)}>{busy === c.address ? '…' : <><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M13 3 5 14h6l-1 7 8-11h-6l1-7Z" /></svg>{quick}</>}</button>}</li>)}
       {!found && !starred && s.more && <li className="note more">Loading more coins</li>}
       {starred && !found && !wl.length && <li className="note more">{watch.length ? 'Loading your watchlist' : 'Star a coin from its chart to keep it here. The list stays on this device.'}</li>}
@@ -66,6 +69,7 @@ const theme = {
   apply(m: Mode) { const c = document.documentElement.classList; c.toggle('dark', m !== 'light'); c.toggle('midnight', m === 'midnight') },
   set(m: Mode) { try { localStorage.setItem('sorien.theme', m) } catch { /* private mode */ } theme.apply(m); bus.dispatchEvent(new Event('theme')) },
 }
+function useMedia(q: string) { const [m, set] = useState(() => matchMedia(q).matches); useEffect(() => { const l = matchMedia(q), f = () => set(l.matches); l.addEventListener('change', f); return () => l.removeEventListener('change', f) }, [q]); return m }
 function useMode() { const [m, set] = useState(theme.get); useEffect(() => { const f = () => set(theme.get()); bus.addEventListener('theme', f); return () => bus.removeEventListener('theme', f) }, []); return m }
 const ICON: Record<Mode, React.ReactNode> = {
   light: <><circle cx="12" cy="12" r="4.2" /><path d="M12 2.5v2.2M12 19.3v2.2M2.5 12h2.2M19.3 12h2.2M5.3 5.3l1.6 1.6M17.1 17.1l1.6 1.6M5.3 18.7l1.6-1.6M17.1 6.9l1.6-1.6" /></>,
@@ -523,6 +527,14 @@ function Terminal() {
     addEventListener('keydown', k); return () => removeEventListener('keydown', k)
   }, [s.seed])
   useEffect(() => { theme.apply(mode); return () => theme.apply('light') }, [mode])
+  // On a wide screen the coin list can fill the page. Picking a coin slides it back to its column and shows the chart.
+  const mainRef = useRef<HTMLElement>(null), desk = useMedia('(min-width:1181px)'), [open, setOpen] = useState(() => { try { return localStorage.getItem('sorien.wide') !== '0' } catch { return true } }), wide = open && desk && view === 'terminal'
+  const widen = (w: boolean) => {
+    const el = mainRef.current, col = el?.querySelector<HTMLElement>('.coins')
+    if (el && col && desk) { el.style.setProperty('--cw', `${col.offsetWidth}px`); el.dataset.anim = w ? 'grow' : 'shrink'; setTimeout(() => { delete el.dataset.anim }, 650) }
+    setOpen(w); try { localStorage.setItem('sorien.wide', w ? '1' : '0') } catch { /* private mode */ }
+  }
+  useEffect(() => { const f = (e: KeyboardEvent) => { if (e.key === 'Escape' && desk && view === 'terminal' && !open && !/INPUT|TEXTAREA|SELECT/.test((e.target as HTMLElement).tagName)) widen(true) }; addEventListener('keydown', f); return () => removeEventListener('keydown', f) })
   return <div className="app">
     <header><a className="brand" href="#home" aria-label="Sorien home"><Seal s={32} /><Wordmark h={17} /></a>
       <div className="seg viewsw" role="group" aria-label="View">{(['terminal', 'pulse'] as const).map(v => <button key={v} aria-pressed={view === v} onClick={() => setView(v)}>{v === 'terminal' ? 'Terminal' : 'Pulse'}</button>)}</div>
@@ -532,9 +544,9 @@ function Terminal() {
       <div className="modes" role="group" aria-label="Appearance">{MODES.map(m => <button key={m} aria-pressed={mode === m} aria-label={`${m[0].toUpperCase()}${m.slice(1)} mode`} title={`${m[0].toUpperCase()}${m.slice(1)}`} onClick={() => theme.set(m)}><svg viewBox="0 0 24 24" aria-hidden="true">{ICON[m]}</svg></button>)}</div>
     </header>
     {s.syncError && <p className="note bad banner">{s.syncError}</p>}{toast}
-    <main className={view === 'pulse' ? 'pulsing' : list ? 'listing' : ''}>
+    <main ref={mainRef} className={view === 'pulse' ? 'pulsing' : `${list ? 'listing' : ''}${wide ? ' wide' : ''}`}>
       {view === 'pulse' ? <Pulse open={x => { store.coin = x; store.bump(); setView('terminal'); setT('Trade') }} /> : <>
-      <Coins pick={() => { setList(false); setT('Trade') }} />
+      <Coins wide={wide} widen={widen} pick={() => { setList(false); setT('Trade'); if (wide) widen(false) }} />
       <section className="mid">{c ? <>
         <div className="head"><button className="coin" onClick={() => setList(!list)}><Pic c={c} /><span><b>{c.symbol}</b><small>{c.name}</small></span><em>Change</em></button>
           <p className="px"><b key={c.priceUsd} className="tick">{price(c.priceUsd)}</b></p><Changes coin={c} /><HeadTools coin={c} />

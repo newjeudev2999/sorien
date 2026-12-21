@@ -511,3 +511,31 @@ html:not(.dark):not(.midnight) .wallet .two button{background:var(--pink)!import
 html:not(.dark):not(.midnight) .wallet .two button:last-child{background:none!important;box-shadow:inset 0 0 0 1.5px var(--ink);color:var(--ink)}
 html:not(.dark):not(.midnight) .w-chain i{background:var(--line2)}html:not(.dark):not(.midnight) .w-chain i::after{background:#fff}
 @media(prefers-reduced-motion:reduce){.w-chain i,.w-chain i::after,.wallet .w-total{transition:none}}
+
+/* Wide screens: the coin list can fill the page, one full row per coin. Picking a coin slides it back to its column. */
+.lh .grow{display:none}.wth{display:none}
+@media(min-width:1181px){
+  .lh .grow{display:grid}.st.grow svg{stroke:var(--ink);stroke-linecap:round}.st.grow[aria-pressed=true] svg{fill:none;stroke:var(--ink)}
+  .app main.wide{grid-template-columns:minmax(0,1fr) 380px}
+  .app main.wide>.mid,.app main.wide>.market{display:none}
+  .coins.widelist{padding:1.5rem 1.6rem 0}
+  .widelist .lh h2{font-size:1.9rem}
+  .coins.widelist{--wcol:clamp(5.4rem,6.4vw,8rem)}
+  .wth,.widelist .row{display:grid;align-items:center;column-gap:.9rem}
+  .wth{grid-template-columns:minmax(0,1fr) repeat(7,var(--wcol)) 6.4rem;padding:.2rem 0 .6rem .8rem;border-bottom:1px solid var(--line);font-size:.78rem;font-weight:600;color:var(--faint);flex:none}
+  .widelist .row{grid-template-columns:2.6rem minmax(0,1fr) repeat(7,var(--wcol));padding:.6rem .8rem}
+  .wth>*{text-align:right;justify-self:end}.wth>:first-child{text-align:left;justify-self:start}
+  .app .wth button{background:none;padding:.2rem .5rem;margin-right:-.5rem;border-radius:999px;font:inherit;height:auto;color:inherit;white-space:nowrap}.app .wth button:hover{background:var(--glass);color:var(--ink)}.app .wth button.on{color:var(--ink)}
+  .widelist ul{margin:0}
+  .widelist li{display:grid;grid-template-columns:minmax(0,1fr) 6.5rem;align-items:center}
+  .widelist .wc{text-align:right;font-size:1rem;font-variant-numeric:tabular-nums;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.widelist .wc b{font-weight:650}
+  .widelist .pic{width:2.6rem;height:2.6rem}.widelist .sym b{font-size:1rem}
+  .widelist .qb{position:static;transform:none;opacity:1;pointer-events:auto;justify-self:end;height:2.1rem;padding:0 .9rem;font-size:.82rem;background:var(--glass)!important;color:var(--ink);margin-right:.4rem}
+  .widelist .qb svg{fill:var(--pink2)}.widelist li:hover .qb:not(:disabled){background:var(--pink)!important}.widelist li:hover .qb svg{fill:var(--ink)}.widelist .qb:disabled{opacity:.45!important}
+  .app main[data-anim] .coins{position:relative;z-index:3;animation:colmove .6s cubic-bezier(.16,1,.3,1) both}
+  @keyframes colmove{from{width:var(--cw)}to{width:100%}}
+  .app main[data-anim=shrink]>:is(.mid,.market){animation:colshow .6s ease both}
+  @keyframes colshow{from{opacity:0}}
+}
+@media(max-width:1500px) and (min-width:1181px){.app main.wide{grid-template-columns:minmax(0,1fr) 350px}}
+@media(prefers-reduced-motion:reduce){.app main[data-anim] .coins,.app main[data-anim=shrink]>:is(.mid,.market){animation:none}}
