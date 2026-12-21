@@ -145,7 +145,7 @@ export function createMarket(cfg: MarketCfg, fetcher: typeof fetch = fetch, own?
     const a = m[1]?.toLowerCase()
     try {
       if (!a) return { status: 200, body: await tokens(q), ttl: 20 }
-      if (m[2] === 'image') { const to = await picture(a); return to ? { status: 302, body: '', ttl: 604800, to: thumb(to) } : { status: 404, body: { error: 'No picture' }, ttl: 3600 } }
+      if (m[2] === 'image') { const to = await picture(a); return to ? { status: 302, body: '', ttl: 604800, to: q.get('full') ? to : thumb(to) } : { status: 404, body: { error: 'No picture' }, ttl: 3600 } }
       if (m[2] === 'trades') return { status: 200, body: await trades(a), ttl: 12 }
       if (m[2] === 'candles') return { status: 200, body: await candles(a, q.get('interval') ?? '1m'), ttl: (q.get('interval') ?? '1m') === '1m' ? 30 : 120 }
       if (m[2] === 'holders') return { status: 200, body: await holders(a, Math.min(50, Number(q.get('limit')) || 10)), ttl: 30 }

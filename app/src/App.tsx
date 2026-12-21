@@ -24,7 +24,9 @@ function Copy({ text, children }: { text: string; children: ReactNode }) {
   const [ok, set] = useState(false)
   return <button className="quiet" onClick={() => { void copy(text); set(true); setTimeout(() => set(false), 1400) }}>{ok ? 'Copied' : children}</button>
 }
-const Pic = ({ c }: { c: Coin }) => { const [bad, set] = useState(''); /* remembers which picture failed, so the next coin still gets its own */ return c.imageUrl && bad !== c.imageUrl ? <img className="pic" src={c.imageUrl} alt="" loading="lazy" onError={() => set(c.imageUrl!)} /> : <span className="pic">{c.symbol.slice(0, 1)}</span> }
+/** The full-size picture behind a small one, for the few the resizing service cannot read. */
+const fullPic = (u: string) => u.startsWith('https://wsrv.nl/') ? new URL(u).searchParams.get('url') ?? u : u.startsWith('/api/') ? `${u}${u.includes('?') ? '&' : '?'}full=1` : u
+const Pic = ({ c }: { c: Coin }) => { const [f, setF] = useState({ u: '', n: 0 }), u = c.imageUrl, n = f.u === u ? f.n : 0; /* tries the small picture, then the full one, then a letter. Tracked per picture, so the next coin still gets its own. */ return u && n < 2 ? <img className="pic" src={n ? fullPic(u) : u} alt="" loading="lazy" decoding="async" onError={() => setF({ u, n: n + 1 })} /> : <span className="pic">{c.symbol.slice(0, 1)}</span> }
 const Chg = ({ v }: { v: number | null }) => (v == null ? <span className="chg">new</span> : <span className={`chg ${v >= 0 ? 'up' : 'down'}`}>{v >= 0 ? '+' : ''}{v.toFixed(1)}%</span>)
 
 const SORTS: [Sort, string][] = [['trending', 'Hot'], ['volume', 'Vol'], ['new', 'New'], ['gainers', 'Gainers'], ['losers', 'Losers'], ['mcap', 'Cap']]
