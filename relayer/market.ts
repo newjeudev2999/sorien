@@ -97,7 +97,8 @@ export function createMarket(cfg: MarketCfg, fetcher: typeof fetch = fetch) {
     const info = await get(`${B}/addresses/${a}`, 86400), hash = info.creation_transaction_hash ?? info.creation_tx_hash; if (!hash) return null
     const uri = (await get(`${B}/transactions/${hash}`, 86400)).decoded_input?.parameters?.[0]?.value?.[2]
     if (typeof uri !== 'string') return null
-    return uri.startsWith('ipfs://') ? `https://ipfs.io/ipfs/${uri.slice(7).replace(/^ipfs\//, '')}` : /^https:\/\//.test(uri) ? uri : null
+    // The launchpad's own picture service hands back a small square, which is all a list needs.
+    return uri.startsWith('ipfs://') ? `https://dbk-vercel.vercel.app/api/ipfs/content/${uri.slice(7).replace(/^ipfs\//, '').split(/[/?#]/)[0]}?variant=card` : /^https:\/\//.test(uri) ? uri : null
   }
   async function holding(a: string) {
     const j = await get(`${B}/tokens/${a}/holders`, 30), items = (j.items ?? []) as Json[]
