@@ -76,11 +76,11 @@ export function createMarket(cfg: MarketCfg, fetcher: typeof fetch = fetch, own?
 
   async function candles(a: string, interval: string) {
     // Our own candles, made from the chain, come first. The outside feed is the fallback.
-    const mine = own ? await own(a, interval).catch(() => null) : null
+    let note = ''; const mine = own ? await own(a, interval).catch(e => { note = String((e as Error)?.message ?? e).slice(0, 140); return null }) : null
     if (mine?.length) return { source: 'chain', candles: mine.map(([t, o, h, l, c, v]) => ({ t: t * 1000, open: String(o), high: String(h), low: String(l), close: String(c), volumeQuote: wei(v) })) }
     const [unit, every] = IV[interval] ?? IV['1m']
-    const j = await get(`${N}/pools/${poolId(a)}/ohlcv/${unit}?aggregate=${every}&limit=300&currency=token`, unit === 'minute' ? 20 : 60)
-    return { candles: ((j.data?.attributes?.ohlcv_list ?? []) as number[][]).map(([t, o, h, l, c, v]) => ({ t: t * 1000, open: String(o), high: String(h), low: String(l), close: String(c), volumeQuote: wei(v) })).sort((x, y) => x.t - y.t) }
+    const j = await get(`${N}/pools/${poolId(a)}/ohlcv/${unit}?aggregate=${every}&limit=300&currency=token`, unit === 'minute' ? 20 : 60).catch(e => { throw new Error(`${(e as Error).message}${note ? `; chain: ${note}` : ''}`) })
+    return { source: 'feed', note: note || undefined, candles: ((j.data?.attributes?.ohlcv_list ?? []) as number[][]).map(([t, o, h, l, c, v]) => ({ t: t * 1000, open: String(o), high: String(h), low: String(l), close: String(c), volumeQuote: wei(v) })).sort((x, y) => x.t - y.t) }
   }
 
   async function trades(a: string) {
