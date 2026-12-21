@@ -25,7 +25,7 @@ export function createMarket(cfg: MarketCfg, fetcher: typeof fetch = fetch) {
   async function get(url: string, ttl: number): Promise<Json> {
     const hit = mem.get(url); if (hit && Date.now() - hit.at < ttl * 1000) return hit.v
     try {
-      const r = await fetcher(url, { headers: { accept: 'application/json' } }); if (!r.ok) throw new Error(String(r.status))
+      const r = await fetcher(url, { headers: { accept: 'application/json', 'user-agent': 'Mozilla/5.0 (compatible; Sorien/1.0; +https://sorien.xyz)' } }); if (!r.ok) throw new Error(`${r.status} from ${new URL(url).host}`)
       const v = await r.json() as Json; mem.set(url, { at: Date.now(), v }); if (mem.size > 500) mem.delete(mem.keys().next().value!)
       return v
     } catch (e) { if (hit) return hit.v; throw e }
@@ -121,11 +121,11 @@ export function createMarket(cfg: MarketCfg, fetcher: typeof fetch = fetch) {
     const a = m[1]?.toLowerCase()
     try {
       if (!a) return { status: 200, body: await tokens(q), ttl: 10 }
-      if (m[2] === 'image') { const to = await picture(a).catch(() => null); return to ? { status: 302, body: '', ttl: 604800, to } : { status: 404, body: { error: 'No picture' }, ttl: 3600 } }
+      if (m[2] === 'image') { const to = await picture(a); return to ? { status: 302, body: '', ttl: 604800, to } : { status: 404, body: { error: 'No picture' }, ttl: 3600 } }
       if (m[2] === 'trades') return { status: 200, body: await trades(a), ttl: 8 }
       if (m[2] === 'candles') return { status: 200, body: await candles(a, q.get('interval') ?? '1m'), ttl: 15 }
       if (m[2] === 'holders') return { status: 200, body: await holders(a, Math.min(50, Number(q.get('limit')) || 10)), ttl: 30 }
       return { status: 200, body: await facts(a), ttl: 60 }
-    } catch { return { status: 502, body: { error: 'Market data is not loading' }, ttl: 0 } }
+    } catch (e) { return { status: 502, body: { error: 'Market data is not loading', why: String((e as Error)?.message ?? e).slice(0, 120) }, ttl: 0 } }
   }
 }
