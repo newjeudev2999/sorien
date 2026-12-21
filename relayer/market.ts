@@ -38,7 +38,7 @@ export function createMarket(cfg: MarketCfg, fetcher: typeof fetch = fetch) {
     if (!t || !isAddr(address) || String(a.address).toLowerCase() !== poolId(address)) return null // only coins the vault can actually trade
     const tx = a.transactions ?? {}, n = (x: unknown) => (x == null || !Number.isFinite(+x) ? 0 : +x)
     return {
-      address, name: String(t.name ?? ''), symbol: String(t.symbol ?? ''), imageUrl: t.image_url && /^https:/.test(t.image_url) && !/missing/.test(t.image_url) ? t.image_url : null,
+      address, name: String(t.name ?? ''), symbol: String(t.symbol ?? ''), imageUrl: t.image_url && /^https:/.test(t.image_url) && !/missing/.test(t.image_url) ? t.image_url : `/api/tokens/${address}/image`,
       priceUsd: n(a.base_token_price_usd), price: String(a.base_token_price_quote_token ?? a.base_token_price_native_currency ?? '0'), marketCapUsd: n(a.market_cap_usd ?? a.fdv_usd),
       volume24hUsd: n(a.volume_usd?.h24), volume1hUsd: n(a.volume_usd?.h1), change24hPct: a.price_change_percentage?.h24 == null ? null : n(a.price_change_percentage.h24),
       traders1h: n(tx.h1?.unique_traders ?? n(tx.h1?.buyers) + n(tx.h1?.sellers)), swaps: n(tx.h24?.buys) + n(tx.h24?.sells), launchedAt: Date.parse(a.pool_created_at) || undefined,
@@ -92,6 +92,13 @@ export function createMarket(cfg: MarketCfg, fetcher: typeof fetch = fetch) {
       return { creator: String(tx.from?.hash ?? '').toLowerCase() || undefined, launchedAt: Date.parse(tx.timestamp) || undefined }
     } catch { return {} }
   }
+  /** A coin's picture. The launchpad records it in the launch itself, so it is read from there. */
+  async function picture(a: string) {
+    const info = await get(`${B}/addresses/${a}`, 86400), hash = info.creation_transaction_hash ?? info.creation_tx_hash; if (!hash) return null
+    const uri = (await get(`${B}/transactions/${hash}`, 86400)).decoded_input?.parameters?.[0]?.value?.[2]
+    if (typeof uri !== 'string') return null
+    return uri.startsWith('ipfs://') ? `https://ipfs.io/ipfs/${uri.slice(7).replace(/^ipfs\//, '')}` : /^https:\/\//.test(uri) ? uri : null
+  }
   async function holding(a: string) {
     const j = await get(`${B}/tokens/${a}/holders`, 30), items = (j.items ?? []) as Json[]
     const rows = items.map(h => ({ address: String(h.address?.hash ?? '').toLowerCase(), balance: String(h.value ?? '0'), supply: String(h.token?.total_supply ?? '0') }))
@@ -109,11 +116,12 @@ export function createMarket(cfg: MarketCfg, fetcher: typeof fetch = fetch) {
   }
 
   /** Answers a market request, or returns null when the path is not one of ours. `ttl` is how long the answer may be reused. */
-  return async function market(path: string, q: URLSearchParams): Promise<{ status: number; body: unknown; ttl: number } | null> {
-    const m = /^\/tokens(?:\/(0x[0-9a-fA-F]{40})(?:\/(trades|holders|candles))?)?\/?$/.exec(path); if (!m) return null
+  return async function market(path: string, q: URLSearchParams): Promise<{ status: number; body: unknown; ttl: number; to?: string } | null> {
+    const m = /^\/tokens(?:\/(0x[0-9a-fA-F]{40})(?:\/(trades|holders|candles|image))?)?\/?$/.exec(path); if (!m) return null
     const a = m[1]?.toLowerCase()
     try {
       if (!a) return { status: 200, body: await tokens(q), ttl: 10 }
+      if (m[2] === 'image') { const to = await picture(a).catch(() => null); return to ? { status: 302, body: '', ttl: 604800, to } : { status: 404, body: { error: 'No picture' }, ttl: 3600 } }
       if (m[2] === 'trades') return { status: 200, body: await trades(a), ttl: 8 }
       if (m[2] === 'candles') return { status: 200, body: await candles(a, q.get('interval') ?? '1m'), ttl: 15 }
       if (m[2] === 'holders') return { status: 200, body: await holders(a, Math.min(50, Number(q.get('limit')) || 10)), ttl: 30 }
