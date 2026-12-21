@@ -43,6 +43,8 @@ export function createMarket(cfg: MarketCfg, fetcher: typeof fetch = fetch) {
       volume24hUsd: n(a.volume_usd?.h24), volume1hUsd: n(a.volume_usd?.h1), change24hPct: a.price_change_percentage?.h24 == null ? null : n(a.price_change_percentage.h24),
       traders1h: n(tx.h1?.unique_traders ?? n(tx.h1?.buyers) + n(tx.h1?.sellers)), swaps: n(tx.h24?.buys) + n(tx.h24?.sells), launchedAt: Date.parse(a.pool_created_at) || undefined,
       liquidityUsd: n(a.reserve_in_usd), quote: { native: true, usd: n(a.quote_token_price_usd) },
+      // The market cap view needs the supply at once. It is worked out from the fully diluted value here, and the exact figure replaces it later.
+      supply: n(a.fdv_usd) > 0 && n(a.base_token_price_usd) > 0 ? wei(Math.round(n(a.fdv_usd) / n(a.base_token_price_usd))) : undefined,
     }
   }
   type Coin = NonNullable<ReturnType<typeof coinOf>>
