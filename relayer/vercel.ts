@@ -3,7 +3,7 @@ import type { IncomingMessage, ServerResponse } from 'node:http'
 import { createPublicClient, createWalletClient, defineChain, http, type Hex } from 'viem'
 import { privateKeyToAccount } from 'viem/accounts'
 import cfg from '../app/public/config.json'
-import { createMarket } from './market'
+import { createMarket } from '../app/src/market'
 import { createRelayer, json } from './relayer'
 import { redisState } from './state'
 

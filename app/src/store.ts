@@ -1,6 +1,6 @@
 import { useSyncExternalStore } from 'react'
 import { createPublicClient, createWalletClient, defineChain, formatEther, http, encodeAbiParameters, isAddress, keccak256, parseAbiItem, concat, toHex, type Hex, type PublicClient } from 'viem'
-import { createMarket } from '../../relayer/market'
+import { createMarket } from './market'
 import { privateKeyToAccount } from 'viem/accounts'
 import { Chain, balances, gateAbi, type Contracts } from './zk/chain'
 import { ETH, complete, depositBlinding, depositPartial, deriveAccount, encryptNote, nullifierOf, parseAddress, partialOf, toAddress, type Note, type Signer, type View } from './zk/core'
