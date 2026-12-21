@@ -1,7 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { SEAL, Seal, WORD, Wordmark } from './brand'
 import { INK, PINK, startGlass, type Painter } from './glass'
-import { startRings } from './rings'
 import { startMotion } from './motion'
 import { startHashWall } from './hashwall'
 
@@ -17,16 +16,15 @@ function useCap() {
 /** One line of a headline, behind a mask it rises out of. */
 const L = ({ children }: { children: React.ReactNode }) => <span className="ln"><i>{children}</i></span>
 
+/** The hero: the seal, huge and cropped in the corner, and the line. The seal turns a little as the page scrolls away. */
 function Hero({ enter }: { enter: () => void }) {
-  const cv = useRef<HTMLCanvasElement>(null), [gl, setGl] = useState(true)
-  useEffect(() => { const stop = startRings(cv.current!, still); if (!stop) setGl(false); return stop ?? undefined }, [])
   return <section className="hero">
-    <div className="stage">
-      {gl ? <canvas ref={cv} className="rings" aria-hidden="true" /> : <div className="rings still" aria-hidden="true" />}
+    <div className="stage sealed">
+      <svg className="bigseal" viewBox="-70 -70 606 606" aria-hidden="true"><circle cx="233" cy="233" r="303" /><path d={SEAL} fillRule="evenodd" /></svg>
       <div className="stage-copy">
-        <h1><L>Trade behind</L><L>the glass.</L></h1>
-        <div className="lede"><p>The post-quantum private trading terminal on Robinhood Chain.</p>
-          <div className="cta"><button className="go" onClick={enter}>Enter Sorien</button></div></div>
+        <div><h1><L>Trade behind</L><L>the glass.</L></h1>
+          <p className="line">The post-quantum private trading terminal on Robinhood Chain.</p></div>
+        <div className="cta"><button className="go" onClick={enter}>Enter Sorien</button></div>
       </div>
     </div>
   </section>
