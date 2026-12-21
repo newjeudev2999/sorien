@@ -46,7 +46,7 @@ export function createMarket(cfg: MarketCfg, fetcher: typeof fetch = fetch, own?
     if (!t || !isAddr(address) || String(a.address).toLowerCase() !== poolId(address)) return null // only coins the vault can actually trade
     const tx = a.transactions ?? {}, n = (x: unknown) => (x == null || !Number.isFinite(+x) ? 0 : +x)
     return {
-      address, name: String(t.name ?? ''), symbol: String(t.symbol ?? ''), imageUrl: t.image_url && /^https:/.test(t.image_url) && !/missing/.test(t.image_url) ? t.image_url : `/api/tokens/${address}/image`,
+      address, name: String(t.name ?? ''), symbol: String(t.symbol ?? ''), imageUrl: t.image_url && /^https:/.test(t.image_url) && !/missing/.test(t.image_url) ? t.image_url : `/api/tokens/${address}/image?v=2`,
       priceUsd: n(a.base_token_price_usd), price: String(a.base_token_price_quote_token ?? a.base_token_price_native_currency ?? '0'), marketCapUsd: n(a.market_cap_usd ?? a.fdv_usd),
       volume24hUsd: n(a.volume_usd?.h24), volume1hUsd: n(a.volume_usd?.h1), change24hPct: a.price_change_percentage?.h24 == null ? null : n(a.price_change_percentage.h24),
       traders1h: n(tx.h1?.unique_traders ?? n(tx.h1?.buyers) + n(tx.h1?.sellers)), swaps: n(tx.h24?.buys) + n(tx.h24?.sells), launchedAt: Date.parse(a.pool_created_at) || undefined,
@@ -108,10 +108,18 @@ export function createMarket(cfg: MarketCfg, fetcher: typeof fetch = fetch, own?
   /** A coin's picture. The launchpad records it in the launch itself, so it is read from there. */
   async function picture(a: string) {
     const info = await get(`${B}/addresses/${a}`, 86400), hash = info.creation_transaction_hash ?? info.creation_tx_hash; if (!hash) return null
-    const uri = (await get(`${B}/transactions/${hash}`, 86400)).decoded_input?.parameters?.[0]?.value?.[2]
+    const tx = await get(`${B}/transactions/${hash}`, 86400); let uri = tx.decoded_input?.parameters?.[0]?.value?.[2]
+    // Coins launched through a wrapper keep the picture link deeper in the call, so it is read out of the raw bytes.
+    if (typeof uri !== 'string' || !/^(ipfs|https):\/\//.test(uri)) {
+      const raw = String(tx.raw_input ?? ''); let text = ''
+      for (let i = 2; i + 1 < raw.length; i += 2) { const n = parseInt(raw.slice(i, i + 2), 16); text += n > 32 && n < 127 ? String.fromCharCode(n) : ' ' }
+      const links = text.match(/(ipfs:\/\/|https:\/\/)[^\s"'<>]+/g) ?? []
+      uri = links.find(l => l.startsWith('ipfs://') || /\/ipfs\//.test(l)) ?? links.find(l => /\.(png|jpe?g|gif|webp|svg)(\?|$)/i.test(l))
+    }
     if (typeof uri !== 'string') return null
     // The launchpad's own picture service hands back a small square, which is all a list needs.
-    return uri.startsWith('ipfs://') ? `https://dbk-vercel.vercel.app/api/ipfs/content/${uri.slice(7).replace(/^ipfs\//, '').split(/[/?#]/)[0]}?variant=card` : /^https:\/\//.test(uri) ? uri : null
+    const cid = uri.startsWith('ipfs://') ? uri.slice(7).replace(/^ipfs\//, '').split(/[/?#]/)[0] : uri.match(/\/ipfs\/([A-Za-z0-9]{32,})/)?.[1]
+    return cid ? `https://dbk-vercel.vercel.app/api/ipfs/content/${cid}?variant=card` : /^https:\/\//.test(uri) ? uri : null
   }
   async function holding(a: string) {
     const j = await get(`${B}/tokens/${a}/holders`, 30), items = (j.items ?? []) as Json[]

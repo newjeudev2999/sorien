@@ -24,7 +24,7 @@ function Copy({ text, children }: { text: string; children: ReactNode }) {
   const [ok, set] = useState(false)
   return <button className="quiet" onClick={() => { void copy(text); set(true); setTimeout(() => set(false), 1400) }}>{ok ? 'Copied' : children}</button>
 }
-const Pic = ({ c }: { c: Coin }) => { const [bad, set] = useState(false); return c.imageUrl && !bad ? <img className="pic" src={c.imageUrl} alt="" loading="lazy" onError={() => set(true)} /> : <span className="pic">{c.symbol.slice(0, 1)}</span> }
+const Pic = ({ c }: { c: Coin }) => { const [bad, set] = useState(''); /* remembers which picture failed, so the next coin still gets its own */ return c.imageUrl && bad !== c.imageUrl ? <img className="pic" src={c.imageUrl} alt="" loading="lazy" onError={() => set(c.imageUrl!)} /> : <span className="pic">{c.symbol.slice(0, 1)}</span> }
 const Chg = ({ v }: { v: number | null }) => (v == null ? <span className="chg">new</span> : <span className={`chg ${v >= 0 ? 'up' : 'down'}`}>{v >= 0 ? '+' : ''}{v.toFixed(1)}%</span>)
 
 const SORTS: [Sort, string][] = [['trending', 'Hot'], ['volume', 'Vol'], ['new', 'New'], ['gainers', 'Gainers'], ['losers', 'Losers'], ['mcap', 'Cap']]
@@ -126,12 +126,18 @@ function Chart({ coin }: { coin: Coin }) {
     const load = async (fit: boolean) => {
       try {
         const c = await store.candles(coin.address, iv); if (!live) return; const k = M
-        const rows = c.map(x => ({ time: Math.floor(x.t / 1000), o: +x.open * k, h: +x.high * k, l: +x.low * k, c: +x.close * k, v: (Number((x as { volumeQuote?: string }).volumeQuote ?? 0) / 1e18) * VK })) // volume comes in ETH's smallest unit
+        const real = c.map(x => ({ time: Math.floor(x.t / 1000), o: +x.open * k, h: +x.high * k, l: +x.low * k, c: +x.close * k, v: (Number((x as { volumeQuote?: string }).volumeQuote ?? 0) / 1e18) * VK })) // volume comes in ETH's smallest unit
+        // A quiet coin only has a candle where someone traded. The price is carried across the gaps and up to now, so the line never shrinks to a dot.
+        const step = SECS[iv], end = Math.floor(Date.now() / 1000 / step) * step, from = end - 1500 * step, rows: typeof real = []
+        for (let i = 0; i < real.length; i++) {
+          const r = real[i]; rows.push(r); const stop = i + 1 < real.length ? real[i + 1].time : end + step
+          for (let t = Math.max(r.time + step, from); t < stop; t += step) rows.push({ time: t, o: r.c, h: r.c, l: r.c, c: r.c, v: 0 })
+        }
         bars.clear(); for (const r of rows) bars.set(r.time, r)
         ser.setData(rows.map(r => ({ time: r.time as never, value: r.c })))
         vol.setData(rows.map(r => ({ time: r.time as never, value: r.v, color: r.c >= r.o ? UPV : DNV })))
         first.current = rows[0]?.c ?? null; last.current = rows.at(-1) ?? null; setLeg(l => l ?? last.current)
-        setMsg(c.length ? '' : 'No trades in this range yet'); if (fit) ch.timeScale().scrollToRealTime()
+        setMsg(c.length ? '' : 'No trades in this range yet'); if (fit) { if (rows.length < 90) ch.timeScale().fitContent(); else ch.timeScale().scrollToRealTime() }
       } catch { if (live) setMsg('The chart is not loading. Retrying.') }
     }
     void load(true); const t = setInterval(() => void load(false), iv === '1m' ? 30_000 : 60_000)
