@@ -53,44 +53,69 @@ function End({ enter }: { enter: () => void }) {
   </footer>
 }
 
-/** A panel of ribbed glass that slides over its content when it scrolls into view. Hold or hover to peek behind it. */
-function Frosted({ children, label }: { children: React.ReactNode; label: string }) {
-  const el = useRef<HTMLDivElement>(null), [on, set] = useState(still), [peek, setPeek] = useState(false)
-  useEffect(() => { const o = new IntersectionObserver(([e]) => e.isIntersecting && set(true), { threshold: .6 }); o.observe(el.current!); return () => o.disconnect() }, [])
-  return <div ref={el} className={`frosted${on ? ' on' : ''}${peek ? ' peek' : ''}`} onPointerEnter={() => setPeek(true)} onPointerLeave={() => setPeek(false)} onPointerDown={() => setPeek(true)} onPointerUp={e => e.pointerType !== 'mouse' && setPeek(false)} onPointerCancel={() => setPeek(false)}>
-    {children}<div className="pane" aria-hidden="true" /><span className="tag">{peek ? 'Only you see this' : label}</span></div>
+/** When the next ferry leaves, read from the relayer and counted down here. */
+function useFerry() {
+  const [at, set] = useState<number>(), [now, tick] = useState(Date.now())
+  useEffect(() => { fetch('/api/info').then(r => r.json()).then(j => set(Number(j.nextFerry) || undefined)).catch(() => {}); const t = setInterval(() => tick(Date.now()), 1000); return () => clearInterval(t) }, [])
+  if (!at) return '00:00'
+  const s = Math.max(0, Math.round((at - now) / 1000)) % 3600
+  return `${String(Math.floor(s / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`
 }
 
+/** The three moves, one full card each. They stack as you scroll. */
 function How() {
-  return <section id="how" className="how">
+  const clock = useFerry()
+  return <section id="how" className="moves3">
     <h2><L>Three moves.</L><L>None of them point back to you.</L></h2>
-    <div className="moves"><i className="thread" aria-hidden="true" />
-      <article><h3>In</h3><p>Every deposit gets an address that's used once. Sizes are fixed at 0.005, 0.02 or 0.05 ETH, so yours looks like everyone else's.</p>
-        <Frosted label="Used once"><p className="mono">0x7c41…e09b</p><p className="sub">1.0 ETH received</p></Frosted></article>
-      <article><h3>Inside</h3><p>Your browser makes a proof, and a relayer sends the trade. Gas comes out of the trade itself, so no wallet of yours ever signs.</p>
-        <Frosted label="You"><p className="sub">Bought 2.4M LONGCAT</p><p className="mono">from 0x9f2d…41aa</p></Frosted></article>
-      <article><h3>Out</h3><p>Withdrawals of the same size leave together on the ferry. On chain it's one boat, with every rider looking the same.</p>
-        <div className="ferry" aria-label="A ferry with five riders">{Array.from({ length: 5 }, (_, i) => <i key={i} style={{ animationDelay: `${i * .18}s` }} />)}<s /></div></article>
-    </div>
+    <article className="mv mv-in">
+      <p className="say">One-time address.<br />Fixed sizes.</p>
+      <div className="vis">
+        <ul className="addrs"><li className="live"><span>0x7c41…e09b</span><b>Used once</b></li><li><span>0x19af…03c2</span><b>Retired</b></li><li><span>0xd3e0…77b1</span><b>Retired</b></li></ul>
+        <ul className="sizes">{['0.005', '0.02', '0.05'].map(v => <li key={v}><i /><i /><div><b>{v}</b><small>ETH</small></div></li>)}</ul>
+      </div>
+      <strong className="word">In</strong>
+    </article>
+    <article className="mv mv-inside">
+      <p className="say">The chain sees a vault.<br />Never you.</p>
+      <div className="vis">
+        <div className="ticket" aria-hidden="true"><span className="whose">What you see</span><div className="seg2"><span className="on">Buy</span><span>Sell</span></div><small>You pay</small><div className="pay">0.02<em>ETH</em></div>
+          <div className="kv2"><span>You get about</span><b>2.4M LONGCAT</b></div><div className="cta2">Buy LONGCAT</div></div>
+      </div>
+      <div className="sheet2" aria-hidden="true"><span className="whose">What the chain sees</span>
+        <ul className="log">{[['bought LONGCAT', '0.02'], ['sold UNSEEN', '0.05'], ['bought BLOB', '0.005']].map(([t, v]) => <li key={t}><b>Vault</b><span>{t}</span><em>{v}</em></li>)}</ul></div>
+      <strong className="word">Inside</strong>
+    </article>
+    <article className="mv mv-out">
+      <p className="say">Everyone leaves<br />together.</p>
+      <div className="vis">
+        <div className="board"><p><span>Next ferry</span><span>Same size, same boat</span></p><div className="clock">{clock}</div><div className="berths">{Array.from({ length: 5 }, (_, i) => <i key={i} style={{ animationDelay: `${i * .5}s` }} />)}</div></div>
+        <ul className="lands">{Array.from({ length: 5 }, (_, i) => <li key={i}><b>0.05</b><small>fresh wallet</small></li>)}</ul>
+      </div>
+      <strong className="word">Out</strong>
+    </article>
   </section>
 }
 
+const hash = () => Array.from({ length: 12 }, () => Math.floor(Math.random() * 65536).toString(16).padStart(4, '0')).join(' ')
 function Quantum() {
-  return <section className="agent quantum">
-    <div><h2><L>Private by default.</L><L>Post-quantum</L><L>by design.</L></h2>
-      <p>Most crypto privacy runs on BN254, a curve the Ethereum Foundation now calls insecure. Sorien never used it. Every proof here is made from hashes alone, right on your phone.</p></div>
-    <ul className="perm" aria-label="What Sorien's proofs rest on">
-      <li className="no"><span>Elliptic curves</span><b>None</b></li><li className="no"><span>BN254</span><b>None</b></li><li className="no"><span>Trusted setup</span><b>None</b></li><li>Hashes<b>Only</b></li>
+  const [h, set] = useState(hash)
+  useEffect(() => { if (still) return; const t = setInterval(() => set(hash()), 900); return () => clearInterval(t) }, [])
+  return <section className="proofs">
+    <svg className="curve" viewBox="0 0 560 580" aria-hidden="true"><path pathLength={1} d="M589 -51L583 -43L577 -35L571 -26L564 -18L558 -10L552 -2L546 5L540 13L533 20L527 28L521 35L515 42L509 49L503 56L496 62L490 69L484 75L478 81L472 87L465 93L459 98L453 104L447 109L441 114L435 119L428 123L422 128L416 132L410 136L404 139L397 143L391 146L385 149L379 152L373 154L366 156L360 158L354 160L348 162L342 163L336 164L329 165L323 166L317 167L311 168L305 168L298 168L292 168L286 169L280 169L274 169L268 169L261 169L255 169L249 169L243 169L237 169L230 169L224 170L218 170L212 171L206 171L200 172L193 173L187 175L181 176L175 178L169 180L162 183L156 186L150 189L144 193L138 197L132 202L125 208L119 216L113 224L107 235L101 251L94 289L94 291L101 329L107 345L113 356L119 364L125 372L132 378L138 383L144 387L150 391L156 394L162 397L169 400L175 402L181 404L187 405L193 407L200 408L206 409L212 409L218 410L224 410L230 411L237 411L243 411L249 411L255 411L261 411L268 411L274 411L280 411L286 411L292 412L298 412L305 412L311 412L317 413L323 414L329 415L336 416L342 417L348 418L354 420L360 422L366 424L373 426L379 428L385 431L391 434L397 437L404 441L410 444L416 448L422 452L428 457L435 461L441 466L447 471L453 476L459 482L465 487L472 493L478 499L484 505L490 511L496 518L503 524L509 531L515 538L521 545L527 552L533 560L540 567L546 575L552 582L558 590L564 598L571 606L577 615L583 623L589 631" /><text x="512" y="560" textAnchor="end">y² = x³ + 3</text></svg>
+    <h2><L>Private by default.</L><L>Post-quantum</L><L>by design.</L></h2>
+    <ul className="perm rows" aria-label="What Sorien's proofs rest on">
+      <li className="no"><span>Elliptic curves</span><b>None</b></li><li className="no"><span>BN254</span><b>None</b></li><li className="no"><span>Trusted setup</span><b>None</b></li><li><span>Hashes</span><em aria-hidden="true">{h}</em><b>Only</b></li>
     </ul>
   </section>
 }
 
 function Agent() {
-  return <section className="agent">
-    <div><h2><L>Give an agent the wheel.</L><L>Keep the keys.</L></h2>
-      <p>Move some ETH into a pocket and let an auto-trader work it. Its key can buy and sell. The proof itself stops it from withdrawing or sending your money anywhere.</p></div>
-    <ul className="perm" aria-label="What the agent can do">
-      <li>Buy coins<b>Yes</b></li><li>Sell coins<b>Yes</b></li><li className="no"><span>Withdraw</span><b>Never</b></li><li className="no"><span>Send to anyone</span><b>Never</b></li>
+  return <section className="ag">
+    <h2><L>Give an agent</L><L>the wheel.</L><L>Keep the keys.</L></h2>
+    <ul className="sw" aria-label="What the agent can do">
+      <li className="on"><h3>Buy coins</h3><span className="tog"><i /></span><small>Allowed</small></li>
+      <li className="on"><h3>Sell coins</h3><span className="tog"><i /></span><small>Allowed</small></li>
+      {['Withdraw', 'Send to anyone'].map(n => <li key={n} className="off"><h3>{n}</h3><span className="tog"><i><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="11" width="14" height="9" rx="2.5" /><path d="M8 11V8a4 4 0 0 1 8 0v3" /></svg></i></span><small>Locked by the proof</small></li>)}
     </ul>
   </section>
 }
