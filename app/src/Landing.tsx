@@ -144,7 +144,6 @@ export function Landing({ enter }: { enter: () => void }) {
   const root = useRef<HTMLDivElement>(null)
   useEffect(() => startMotion(root.current!, still), [])
   return <div className="landing" ref={root}>
-    <svg width="0" height="0" style={{ position: 'absolute' }} aria-hidden="true"><filter id="reed" x="-6%" y="-12%" width="112%" height="124%" colorInterpolationFilters="sRGB"><feTurbulence type="fractalNoise" baseFrequency="0.05 0.0006" numOctaves="1" seed="11" result="n" /><feDisplacementMap in="SourceGraphic" in2="n" scale="0" xChannelSelector="R" yChannelSelector="G" /></filter></svg>
     <header className="top"><a href="#" className="brand" aria-label="Sorien home"><Seal s={34} /><Wordmark h={20} /></a>
       <nav><a href="#how">How it works</a><a href="#faq">Questions</a><button className="go small" onClick={enter}>Enter Sorien</button></nav></header>
     <Hero enter={enter} />
