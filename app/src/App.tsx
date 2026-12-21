@@ -57,9 +57,9 @@ const SECS: Record<string, number> = { '1m': 60, '5m': 300, '15m': 900, '1h': 36
 /** Dark or light inside the terminal. Starts from the device's setting until you pick one. */
 type Mode = 'light' | 'dark' | 'midnight'
 const MODES: Mode[] = ['light', 'dark', 'midnight']
-/** Light, dark or midnight inside the terminal. Starts from the device's setting until you pick one. */
+/** Light, dark or midnight inside the terminal. It opens light until you pick another. */
 const theme = {
-  get(): Mode { try { const v = localStorage.getItem('sorien.theme') as Mode | null; return v && MODES.includes(v) ? v : matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light' } catch { return 'light' } },
+  get(): Mode { try { const v = localStorage.getItem('sorien.theme') as Mode | null; return v && MODES.includes(v) ? v : 'light' } catch { return 'light' } },
   apply(m: Mode) { const c = document.documentElement.classList; c.toggle('dark', m !== 'light'); c.toggle('midnight', m === 'midnight') },
   set(m: Mode) { try { localStorage.setItem('sorien.theme', m) } catch { /* private mode */ } theme.apply(m); bus.dispatchEvent(new Event('theme')) },
 }
@@ -85,7 +85,7 @@ const toggleWatch = (a: string) => { const w = watchPref.get(), k = a.toLowerCas
 const IVS = ['1m', '5m', '15m', '1h', '4h', '1d']
 type Bar = { o: number; h: number; l: number; c: number; v: number }
 function Chart({ coin }: { coin: Coin }) {
-  const s = useStore(), box = useRef<HTMLDivElement>(null), sr = useRef<ISeriesApi<'Area'> | null>(null), [pref, setPref] = useState(chartPref.get), { unit, cur } = pref, mode = useMode(), dk = mode !== 'light', mn = mode === 'midnight', [iv, setIv] = useState('1m'), first = useRef<number | null>(null), [msg, setMsg] = useState(''), [leg, setLeg] = useState<Bar | null>(null), last = useRef<Bar | null>(null)
+  const s = useStore(), box = useRef<HTMLDivElement>(null), sr = useRef<ISeriesApi<'Area'> | null>(null), [pref, setPref] = useState(chartPref.get), { unit, cur } = pref, mode = useMode(), mn = mode === 'midnight', dk = mn /* the chart sits on a white card in light and dark alike */, [iv, setIv] = useState('1m'), first = useRef<number | null>(null), [msg, setMsg] = useState(''), [leg, setLeg] = useState<Bar | null>(null), last = useRef<Bar | null>(null)
   useEffect(() => {
     const el = box.current!; let live = true
     const sup = big(coin.supply) || 1, VK = cur === 'usd' ? coin.quote.usd : 1, M = VK * (unit === 'mcap' ? sup : 1)
@@ -94,7 +94,7 @@ function Chart({ coin }: { coin: Coin }) {
     const p0 = +coin.price * M > 0 ? +coin.price * M : 1, dp = p0 >= 1 ? 2 : Math.min(14, Math.floor(-Math.log10(p0)) + 3)
     const ch = createChart(el, {
       autoSize: true,
-      layout: { background: { type: ColorType.Solid, color: 'transparent' }, textColor: mn ? '#7d879e' : dk ? '#8f7f87' : '#9a8a92', fontFamily: 'Funnel Sans Variable', fontSize: 11, attributionLogo: false },
+      layout: { background: { type: ColorType.Solid, color: 'transparent' }, textColor: mn ? '#7d879e' : dk ? '#8f7f87' : '#9a8a92', fontFamily: 'Geist Variable', fontSize: 11, attributionLogo: false },
       grid: { vertLines: { visible: false }, horzLines: { color: inkA(.05) } },
       crosshair: { mode: CrosshairMode.Normal, vertLine: { color: inkA(.22), width: 1, style: LineStyle.Dashed, labelBackgroundColor: mn ? '#26304a' : dk ? '#3a2b32' : '#1a0f14' }, horzLine: { color: inkA(.22), width: 1, style: LineStyle.Dashed, labelBackgroundColor: mn ? '#26304a' : dk ? '#3a2b32' : '#1a0f14' } },
       rightPriceScale: { borderVisible: false, scaleMargins: { top: .1, bottom: .24 } },
@@ -364,6 +364,9 @@ function Positions({ go }: { go: (t: (typeof TABS)[number]) => void }) {
     {tabv === 'pos' ? rows.length ? <table><thead><tr><th>Coin</th><th>Amount</th><th>Value</th><th>24h</th><th /></tr></thead><tbody>{rows.map(([t, b]) => { const c = s.coins.find(c => same(c.address, t)); return <tr key={t}>
         <td><span className="who">{c ? <Pic c={c} /> : <span className="pic">?</span>}<b>{c?.symbol ?? short(t)}</b></span></td><td className="money">{amt(b)}</td><td className="money">{c ? usd(Number(formatEther(b)) * c.priceUsd) : '…'}</td><td>{c && <Chg v={c.change24hPct} />}</td>
         <td><button className="mini" onClick={() => { if (c) { store.coin = c; store.bump(); go('Trade') } }}>Trade</button></td></tr> })}</tbody></table>
+      : s.seed && s.balance(ETH) === 0n ? <div className="first">
+          <ol><li><b>Deposit</b><span>Send {SIZES[0]} ETH to an address that's used once.</span></li><li><b>Trade</b><span>Buy any coin from inside the vault.</span></li><li><b>Leave</b><span>Withdraw alone, or together on the ferry.</span></li></ol>
+          <button className="go" onClick={() => tab('Deposit')}>Deposit {SIZES[0]} ETH</button></div>
       : <p className="empty">{s.seed ? 'No coins yet. What you buy shows up here, and only here.' : 'Sign in to see your positions.'}</p>
       : acts.length ? <ul className="acts">{acts.map((x, k) => <li key={k}><span>{x.text}</span><small>{x.tag}</small></li>)}</ul> : <p className="empty">Nothing yet. Trades, withdrawals and agent moves show up here.</p>}
   </div>
@@ -456,6 +459,15 @@ function Start() {
   </div>
 }
 
+/** The vault at a glance, in the header: when the next ferry leaves, how full the vault is, and the fee. */
+function Status() {
+  const s = useStore(), [, tick] = useState(0)
+  useEffect(() => { const t = setInterval(() => tick(n => n + 1), 1000); return () => clearInterval(t) }, [])
+  if (!s.info) return null
+  const left = Math.max(0, s.info.nextFerry - Date.now()), mm = String(Math.floor(left / 60000) % 60).padStart(2, '0'), ss = String(Math.floor(left / 1000) % 60).padStart(2, '0')
+  return <dl className="status"><div><dt>Next ferry</dt><dd>{mm}:{ss}</dd></div><div><dt>Vault</dt><dd>{amt(s.info.exposure)} of {amt(s.info.cap)} ETH</dd></div><div><dt>Fee</dt><dd>{Number(s.info.feeBps) / 100}%</dd></div></dl>
+}
+
 const TABS = ['Trade', 'Deposit', 'Withdraw', 'Agent', 'Account'] as const
 let tab: (t: (typeof TABS)[number]) => void = () => {}
 // Loaded only when someone opens the app, so the landing page stays light.
@@ -482,6 +494,7 @@ function Terminal() {
     <header><a className="brand" href="#home" aria-label="Sorien home"><Seal s={32} /><Wordmark h={17} /></a>
       <div className="seg viewsw" role="group" aria-label="View">{(['terminal', 'pulse'] as const).map(v => <button key={v} aria-pressed={view === v} onClick={() => setView(v)}>{v === 'terminal' ? 'Terminal' : 'Pulse'}</button>)}</div>
       <nav aria-label="Sections">{s.seed && TABS.map(x => <button key={x} aria-current={x === t ? 'page' : undefined} onClick={() => setT(x)}>{x}</button>)}</nav>
+      <Status />
       <div className="modes" role="group" aria-label="Appearance">{MODES.map(m => <button key={m} aria-pressed={mode === m} aria-label={`${m[0].toUpperCase()}${m.slice(1)} mode`} title={`${m[0].toUpperCase()}${m.slice(1)}`} onClick={() => theme.set(m)}><svg viewBox="0 0 24 24" aria-hidden="true">{ICON[m]}</svg></button>)}</div>
     </header>
     {s.syncError && <p className="note bad banner">{s.syncError}</p>}{toast}
