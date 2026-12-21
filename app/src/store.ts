@@ -1,5 +1,6 @@
 import { useSyncExternalStore } from 'react'
 import { createPublicClient, createWalletClient, defineChain, formatEther, http, encodeAbiParameters, isAddress, keccak256, parseAbiItem, concat, toHex, type Hex, type PublicClient } from 'viem'
+import { createMarket } from '../../relayer/market'
 import { privateKeyToAccount } from 'viem/accounts'
 import { Chain, balances, gateAbi, type Contracts } from './zk/chain'
 import { ETH, complete, depositBlinding, depositPartial, deriveAccount, encryptNote, nullifierOf, parseAddress, partialOf, toAddress, type Note, type Signer, type View } from './zk/core'
@@ -69,7 +70,16 @@ class Store {
     this.pub = createPublicClient({ chain, transport: http(this.cfg.rpc) }) as PublicClient
     if (this.cfg.contracts) this.chain = new Chain(this.pub, this.cfg.contracts, this.cfg.chainId)
     this.bump(); void this.loadCoins(); void this.refresh()
-    setInterval(() => { if (!document.hidden) void this.loadCoins() }, 10_000); setInterval(() => void this.refresh(), 8_000); setInterval(() => void this.agent(), 12_000)
+    setInterval(() => { if (!document.hidden) void this.loadCoins() }, 20_000); setInterval(() => void this.refresh(), 8_000); setInterval(() => void this.agent(), 12_000)
+  }
+  private direct?: ReturnType<typeof createMarket>
+  /** Reads market data from this site's own feed. If the feed is busy or down, the same data is read straight from its sources on this device, so lists and charts keep working. */
+  private async feed(path: string): Promise<{ ok: boolean; json: () => Promise<any> }> {
+    try { const r = await fetch(`${this.api}/api${path}`); if (r.ok || (r.status < 500 && r.status !== 429)) return r } catch { /* fall through to the sources */ }
+    const { manager, launchHook } = this.cfg ?? {}; if (!manager || !launchHook) return { ok: false, json: async () => ({}) }
+    this.direct ??= createMarket({ manager, launchHook })
+    const u = new URL(path, 'http://x'), hit = await this.direct(u.pathname, u.searchParams).catch(() => null)
+    return { ok: hit?.status === 200, json: async () => hit?.body ?? {} }
   }
   /** Where market data comes from. Empty means this site's own relayer. */
   private get api() { return this.cfg.api ?? '' }
@@ -79,7 +89,7 @@ class Store {
   async loadCoins(search?: string) {
     try {
       const q = search ? `search=${encodeURIComponent(search)}&` : ''
-      const r = await fetch(`${this.api}/api/tokens?${q}sort=${search ? 'volume' : this.sort}&limit=100`); if (!r.ok) throw new Error()
+      const r = await this.feed(`/tokens?${q}sort=${search ? 'volume' : this.sort}&limit=100`); if (!r.ok) throw new Error()
       const j = await r.json(), native = this.listOf(j)
       this.coinsError = ''
       if (search) return native
@@ -94,25 +104,25 @@ class Store {
   async loadMore() {
     if (this.paging || !this.more) return; this.paging = true
     try {
-      const r = await fetch(`${this.api}/api/tokens?sort=${this.sort}&limit=100&page=${this.page + 1}`); if (!r.ok) throw new Error()
+      const r = await this.feed(`/tokens?sort=${this.sort}&limit=100&page=${this.page + 1}`); if (!r.ok) throw new Error()
       const j = await r.json(), add = this.listOf(j).filter(c => !this.coins.some(x => same(x.address, c.address)))
       this.page++; this.pages = Number((j as { pages?: number }).pages ?? this.pages); this.more = this.page < this.pages; this.coins = [...this.coins, ...add]
     } catch { /* the next scroll tries again */ } finally { this.paging = false; this.bump() }
   }
   /** One page of coins paired with ETH, in any order, without touching the main list. */
-  async list(sort: Sort | 'hot', limit = 40) { const r = await fetch(`${this.api}/api/tokens?sort=${sort}&limit=${limit}`); if (!r.ok) throw new Error(); return this.listOf(await r.json()) }
+  async list(sort: Sort | 'hot', limit = 40) { const r = await this.feed(`/tokens?sort=${sort}&limit=${limit}`); if (!r.ok) throw new Error(); return this.listOf(await r.json()) }
   private factsBy = new Map<string, Partial<Coin>>()
   /** The slow facts about one coin: holders, supply, who launched it and when. The lists leave these out. */
   async facts(a: Hex) {
     try {
-      const r = await fetch(`${this.api}/api/tokens/${a.toLowerCase()}`); if (!r.ok) return
+      const r = await this.feed(`/tokens/${a.toLowerCase()}`); if (!r.ok) return
       const { holders, supply, burned, creator, launchedAt } = await r.json() as Partial<Coin>, f = Object.fromEntries(Object.entries({ holders, supply, burned, creator, launchedAt }).filter(([, v]) => v != null)) as Partial<Coin>
       this.factsBy.set(a.toLowerCase(), f); for (const c of [this.coin, ...this.coins]) if (c && same(c.address, a)) Object.assign(c, f)
       this.bump()
     } catch { /* the panel shows a dash until this loads */ }
   }
   /** Fresh data for specific coins, by address. */
-  async byAddress(addrs: string[]) { if (!addrs.length) return []; try { const r = await fetch(`${this.api}/api/tokens?addresses=${addrs.slice(0, 30).map(a => a.toLowerCase()).join(',')}`); return r.ok ? this.listOf(await r.json()) : [] } catch { return [] } }
+  async byAddress(addrs: string[]) { if (!addrs.length) return []; try { const r = await this.feed(`/tokens?addresses=${addrs.slice(0, 30).map(a => a.toLowerCase()).join(',')}`); return r.ok ? this.listOf(await r.json()) : [] } catch { return [] } }
   async sortBy(x: Sort) { if (x === this.sort) return; this.sort = x; this.page = 1; this.head = 0; this.coins = []; this.bump(); await this.loadCoins() }
 
   private tape = new Map<string, { at: number; base: Trade[]; from: bigint }>(); private swaps = new Map<number, Trade>()
@@ -120,7 +130,7 @@ class Store {
   async trades(a: Hex): Promise<Trade[]> {
     const k = a.toLowerCase(); let s = this.tape.get(k)
     if (!s || Date.now() - s.at > 15_000) {
-      const r = await fetch(`${this.api}/api/tokens/${k}/trades?limit=100`).catch(() => null)
+      const r = await this.feed(`/tokens/${k}/trades?limit=100`).catch(() => null)
       if (r?.ok) {
         const base = ((await r.json()).trades ?? []) as Trade[], top = base.reduce((m, t) => Math.max(m, t.block ?? 0), 0)
         s = { at: Date.now(), base, from: top ? BigInt(top + 1) : s?.from ?? 0n }; this.tape.set(k, s)
@@ -141,10 +151,10 @@ class Store {
       this.swaps.set(id, t); return t
     }))
   }
-  async holders(a: Hex): Promise<Holder[]> { const r = await fetch(`${this.api}/api/tokens/${a.toLowerCase()}/holders?limit=10`); if (!r.ok) throw new Error(); return ((await r.json()).holders ?? []) as Holder[] }
+  async holders(a: Hex): Promise<Holder[]> { const r = await this.feed(`/tokens/${a.toLowerCase()}/holders?limit=10`); if (!r.ok) throw new Error(); return ((await r.json()).holders ?? []) as Holder[] }
   get vaultAddrs() { const c = this.cfg?.contracts; return c ? [c.vault, c.adapter, c.gate, this.info?.relayer].filter(Boolean).map(x => String(x).toLowerCase()) : [] }
   async candles(a: Hex, interval: string): Promise<Candle[]> {
-    const r = await fetch(`${this.api}/api/tokens/${a.toLowerCase()}/candles?interval=${interval}&limit=300`); if (!r.ok) throw new Error()
+    const r = await this.feed(`/tokens/${a.toLowerCase()}/candles?interval=${interval}&limit=300`); if (!r.ok) throw new Error()
     const j = await r.json(); return (Array.isArray(j) ? j : Object.values(j).find(Array.isArray) ?? []) as Candle[]
   }
   async call(path: string, b?: unknown) {

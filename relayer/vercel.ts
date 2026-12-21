@@ -30,7 +30,7 @@ export default async (req: IncomingMessage, res: ServerResponse) => {
   // Prices and charts are public and the same for everyone, so they are answered first and kept briefly at the edge.
   const u = new URL(req.url ?? '/', 'http://localhost'), hit = req.method === 'GET' ? await market(u.pathname.replace(/^\/api(?=\/)/, ''), u.searchParams) : null
   if (hit?.to) return void res.writeHead(302, { location: hit.to, 'cache-control': `public, s-maxage=${hit.ttl}, max-age=86400` }).end()
-  if (hit) return void res.writeHead(hit.status, { 'content-type': 'application/json', 'cache-control': hit.ttl ? `public, s-maxage=${hit.ttl}, stale-while-revalidate=${hit.ttl * 6}` : 'no-store' }).end(JSON.stringify(hit.body))
+  if (hit) return void res.writeHead(hit.status, { 'content-type': 'application/json', 'cache-control': hit.ttl ? `public, s-maxage=${hit.ttl}, stale-while-revalidate=900` : 'no-store' }).end(JSON.stringify(hit.body))
   relayer ??= start()
   if (!relayer) return void res.writeHead(503, { 'content-type': 'application/json' }).end(json({ error: 'Private trading is not open yet', missing, found: Object.keys(process.env).filter(k => /REDIS|KV_|UPSTASH|STORAGE/.test(k)) }))
   await relayer.handle(req, res)

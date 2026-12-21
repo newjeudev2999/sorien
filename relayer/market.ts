@@ -121,10 +121,10 @@ export function createMarket(cfg: MarketCfg, fetcher: typeof fetch = fetch) {
     const m = /^\/tokens(?:\/(0x[0-9a-fA-F]{40})(?:\/(trades|holders|candles|image))?)?\/?$/.exec(path); if (!m) return null
     const a = m[1]?.toLowerCase()
     try {
-      if (!a) return { status: 200, body: await tokens(q), ttl: 10 }
+      if (!a) return { status: 200, body: await tokens(q), ttl: 20 }
       if (m[2] === 'image') { const to = await picture(a); return to ? { status: 302, body: '', ttl: 604800, to } : { status: 404, body: { error: 'No picture' }, ttl: 3600 } }
-      if (m[2] === 'trades') return { status: 200, body: await trades(a), ttl: 8 }
-      if (m[2] === 'candles') return { status: 200, body: await candles(a, q.get('interval') ?? '1m'), ttl: 15 }
+      if (m[2] === 'trades') return { status: 200, body: await trades(a), ttl: 12 }
+      if (m[2] === 'candles') return { status: 200, body: await candles(a, q.get('interval') ?? '1m'), ttl: (q.get('interval') ?? '1m') === '1m' ? 30 : 120 }
       if (m[2] === 'holders') return { status: 200, body: await holders(a, Math.min(50, Number(q.get('limit')) || 10)), ttl: 30 }
       return { status: 200, body: await facts(a), ttl: 60 }
     } catch (e) { return { status: 502, body: { error: 'Market data is not loading', why: String((e as Error)?.message ?? e).slice(0, 120) }, ttl: 0 } }
