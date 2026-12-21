@@ -30,10 +30,10 @@ export function createMarket(cfg: MarketCfg, fetcher: typeof fetch = fetch, own?
     const hit = mem.get(url); if (hit && Date.now() - hit.at < ttl * 1000) return hit.v
     try {
       const headers = { accept: 'application/json', 'user-agent': 'Mozilla/5.0 (compatible; Sorien/1.0; +https://sorien.xyz)' }
-      let r = await fetcher(url, { headers })
+      let r = await fetcher(url, { headers }), via = new URL(url).host
       // The free keyed lane has a small monthly allowance, so it is only spent when the open lane says to slow down.
-      if (r.status === 429 && cfg.geckoKey && url.startsWith(G)) r = await fetcher(K + url.slice(G.length), { headers: { ...headers, 'x-cg-demo-api-key': cfg.geckoKey } })
-      if (!r.ok) throw new Error(`${r.status} from ${new URL(url).host}`)
+      if (r.status === 429 && cfg.geckoKey && url.startsWith(G)) { r = await fetcher(K + url.slice(G.length), { headers: { ...headers, 'x-cg-demo-api-key': cfg.geckoKey } }); via += ', then ' + new URL(K).host }
+      if (!r.ok) throw new Error(`${r.status} from ${via}`)
       const v = await r.json() as Json; mem.set(url, { at: Date.now(), v }); if (mem.size > 500) mem.delete(mem.keys().next().value!)
       return v
     } catch (e) { if (hit) return hit.v; throw e }
