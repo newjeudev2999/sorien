@@ -15,7 +15,10 @@ export function createChainFeed(o: { rpc: string; manager: string; poolId: (toke
   async function rpc(calls: [string, unknown[]][]): Promise<Json[]> {
     const out: Json[] = []
     for (let i = 0; i < calls.length; i += 40) { // the node takes requests in batches, so they go in modest ones
-      const part = calls.slice(i, i + 40), r = await go(o.rpc, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(part.map(([method, params], k) => ({ jsonrpc: '2.0', id: k, method, params }))) })
+      const part = calls.slice(i, i + 25), body = JSON.stringify(part.map(([method, params], k) => ({ jsonrpc: '2.0', id: k, method, params })))
+      let r = await go(o.rpc, { method: 'POST', headers: { 'content-type': 'application/json' }, body })
+      // The public node asks callers to slow down now and then. Wait and try again, a little longer each time.
+      for (let n = 1; r.status === 429 && n <= 4; n++) { await new Promise(f => setTimeout(f, 500 * n)); r = await go(o.rpc, { method: 'POST', headers: { 'content-type': 'application/json' }, body }) }
       if (!r.ok) throw new Error(`chain ${r.status}`)
       const j = await r.json() as Json[]; for (let k = 0; k < part.length; k++) out.push(j.find(x => x.id === k) ?? {})
     }
@@ -36,8 +39,8 @@ export function createChainFeed(o: { rpc: string; manager: string; poolId: (toke
   /** Swap records carry a block number, not a time. Block times are sampled along the range, closely over the last day, and the rest is read off the line between samples. */
   async function clock(from: number, to: number) {
     const near = Math.max(from, to - 700_000), marks = new Set<number>([from, to])
-    for (let i = 1; i < 24; i++) marks.add(Math.round(from + ((near - from) * i) / 24))
-    for (let i = 0; i < 96; i++) marks.add(Math.round(near + ((to - near) * i) / 96))
+    for (let i = 1; i < 16; i++) marks.add(Math.round(from + ((near - from) * i) / 16))
+    for (let i = 0; i < 56; i++) marks.add(Math.round(near + ((to - near) * i) / 56))
     const at = [...marks].sort((a, b) => a - b), rs = await rpc(at.map(b => ['eth_getBlockByNumber', [hex(b), false]])), ts = rs.map(r => parseInt(r.result?.timestamp ?? '0x0', 16))
     if (ts.some(t => !t)) throw new Error('no block time')
     return (b: number) => { let i = 1; while (i < at.length - 1 && at[i] < b) i++; const a0 = at[i - 1], a1 = at[i]; return ts[i - 1] + (a1 === a0 ? 0 : ((ts[i] - ts[i - 1]) * (b - a0)) / (a1 - a0)) }
