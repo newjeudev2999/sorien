@@ -21,7 +21,7 @@ const Docs = lazy(() => import('./Docs'))
 function Root() {
   const [at, set] = useState(view), app = at === 'app'
   useEffect(() => { const f = () => { cross(); set(view()) }; addEventListener('hashchange', f); return () => removeEventListener('hashchange', f) }, [])
-  useEffect(() => { scrollTo(0, 0) }, [at])
+  useEffect(() => { scrollTo({ top: 0, behavior: 'instant' }) }, [at])
   // Once the landing page is on screen and the browser is idle, fetch the app in the background, so the button opens it at once.
   useEffect(() => { if (app || MAIN) return; const t = setTimeout(() => void load(), 2500); return () => clearTimeout(t) }, [app])
   if (at === 'docs') return <Suspense fallback={<div className="booting" />}><Docs /></Suspense>

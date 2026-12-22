@@ -10,7 +10,7 @@ export function startHashWall(cv: HTMLCanvasElement, words: string[], still: boo
   }
   function build() {
     const r = cv.getBoundingClientRect(); if (!r.width || !r.height) return
-    dpr = Math.min(2, devicePixelRatio || 1); cv.width = Math.round(r.width * dpr); cv.height = Math.round(r.height * dpr)
+    dpr = Math.min(1.5, devicePixelRatio || 1); cv.width = Math.round(r.width * dpr); cv.height = Math.round(r.height * dpr)
     fs = Math.max(5.5, Math.min(8, r.width / 190)) * dpr; cw = fs * .64; ch = fs * 1.08; cols = Math.floor(cv.width / cw); rows = Math.floor(cv.height / ch)
     // Draw the words once, off screen, and note which cells they cover.
     const m = document.createElement('canvas'); m.width = cv.width; m.height = cv.height; const k = m.getContext('2d')!
@@ -25,9 +25,11 @@ export function startHashWall(cv: HTMLCanvasElement, words: string[], still: boo
     g!.font = `600 ${fs}px 'Geist Mono Variable', ui-monospace, monospace`; g!.textAlign = 'center'; g!.textBaseline = 'middle'
     g!.clearRect(0, 0, cv.width, cv.height); for (let i = 0; i < inside.length; i++) paint(i)
   }
-  function frame() {
+  let beat = 0
+  function frame(ms = 0) {
     raf = 0; if (!shown || !alive) return
-    if (sweep < 1.05) { const from = Math.floor(sweep * cols); sweep += .012; const to = Math.min(cols, Math.ceil(sweep * cols)); for (let c = from; c < to; c++) for (let r = 0; r < rows; r++) paint(r * cols + c) }
+    if (ms - beat < 45) { raf = requestAnimationFrame(frame); return } beat = ms // about 20 changes a second reads the same and leaves the page free
+    if (sweep < 1.05) { const from = Math.floor(sweep * cols); sweep += .03; const to = Math.min(cols, Math.ceil(sweep * cols)); for (let c = from; c < to; c++) for (let r = 0; r < rows; r++) paint(r * cols + c) }
     for (let n = Math.max(6, (cols * rows) >> 6); n--;) paint((Math.random() * cols * rows) | 0)
     if (!still) raf = requestAnimationFrame(frame)
   }

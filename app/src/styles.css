@@ -313,7 +313,7 @@ html.midnight .app .brand svg:first-child path{fill:#060912}
 .sheet{position:relative;z-index:1;background:var(--glass)}
 .m.stick .hero{position:sticky;top:0;z-index:0}.m.stick .stage{transform:scale(calc(1 - var(--h,0)*.07));opacity:calc(1 - var(--h,0)*.6);transform-origin:50% 35%;will-change:transform}
 .m.stick .stage-copy{transform:translateY(calc(var(--h,0)*-3.5rem))}
-.m.stick .sheet{margin-top:1.6rem;border-radius:30px 30px 0 0;box-shadow:0 -1px 0 rgba(255,255,255,.9),0 -34px 70px -34px rgba(26,15,20,.4)}
+.m.stick .sheet{margin-top:1.6rem;border-radius:30px 30px 0 0;box-shadow:0 -1px 0 rgba(255,255,255,.9)}.m.stick .sheet::before{content:'';position:absolute;left:2rem;right:2rem;top:-34px;height:34px;background:linear-gradient(transparent,rgba(26,15,20,.13));pointer-events:none}
 /* The three moves, joined by one line that fills as you go. */
 .moves{position:relative}.thread{position:absolute;left:0;right:0;top:-1.5rem;height:2px;border-radius:2px;background:var(--line2)}
 .thread::before{content:'';position:absolute;inset:0;border-radius:2px;background:var(--ink);transform-origin:0 0;transform:scaleX(var(--m,0))}
@@ -339,7 +339,7 @@ html.midnight .app .brand svg:first-child path{fill:#060912}
 .still .band-track{animation:none}
 .landing .go{position:relative;overflow:hidden}.landing .go::after{content:'';position:absolute;inset:0;background:linear-gradient(105deg,transparent 36%,rgba(255,255,255,.6) 50%,transparent 64%);transform:translateX(-130%);transition:transform .85s cubic-bezier(.16,1,.3,1);pointer-events:none}.landing .go:hover::after{transform:translateX(130%)}
 @media(max-width:900px){.thread{display:none}.band>i{width:20%}.m.stick .sheet{border-radius:24px 24px 0 0}}
-html.lenis,html.lenis body{height:auto}.lenis.lenis-smooth{scroll-behavior:auto!important}
+
 
 /* ---------- landing, second pass: three full cards, a dark proof section, four switches ---------- */
 .landing{--glass:#fbfafa;--paper:#fff;--mono:'Geist Mono Variable',ui-monospace,monospace;font-family:'Geist Variable',system-ui,sans-serif;background:var(--glass)}
@@ -532,10 +532,11 @@ html:not(.dark):not(.midnight) .w-chain i{background:var(--line2)}html:not(.dark
   .widelist .pic{width:2.6rem;height:2.6rem}.widelist .sym b{font-size:1rem}
   .widelist .qb{position:static;transform:none;opacity:1;pointer-events:auto;justify-self:end;height:2.1rem;padding:0 .9rem;font-size:.82rem;background:var(--glass)!important;color:var(--ink);margin-right:.4rem}
   .widelist .qb svg{fill:var(--pink2)}.widelist li:hover .qb:not(:disabled){background:var(--pink)!important}.widelist li:hover .qb svg{fill:var(--ink)}.widelist .qb:disabled{opacity:.45!important}
-  .app main[data-anim] .coins{position:relative;z-index:3;animation:colmove .6s cubic-bezier(.16,1,.3,1) both}
-  @keyframes colmove{from{width:var(--cw)}to{width:100%}}
-  .app main[data-anim=shrink]>:is(.mid,.market){animation:colshow .6s ease both}
-  @keyframes colshow{from{opacity:0}}
+  /* The slide moves finished pictures of the panels. Nothing is measured or laid out again while it runs. */
+  .app main[data-anim=shrink]>:is(.mid,.market){animation:colin .5s cubic-bezier(.16,1,.3,1) both}
+  .app main[data-anim=grow]>.coins{animation:colgrow .5s cubic-bezier(.16,1,.3,1) both}
+  @keyframes colin{from{opacity:0;transform:translate3d(5rem,0,0)}}
+  @keyframes colgrow{from{clip-path:inset(0 calc(100% - var(--cw)) 0 0 round 22px)}to{clip-path:inset(0 0 0 0 round 22px)}}
 }
 @media(max-width:1500px) and (min-width:1181px){.app main.wide{grid-template-columns:minmax(0,1fr) 350px}}
 @media(prefers-reduced-motion:reduce){.app main[data-anim] .coins,.app main[data-anim=shrink]>:is(.mid,.market){animation:none}}
@@ -574,3 +575,11 @@ html:not(.dark):not(.midnight) .w-chain i{background:var(--line2)}html:not(.dark
 a.go,.docs a.go{display:inline-flex;align-items:center;justify-content:center;text-decoration:none;border-radius:999px;transition:background .15s,transform .15s}a.go:active{transform:scale(.98)}a.go:hover{background:var(--pink2)}.top nav a.go,.top nav a.go:hover{display:inline-flex!important;color:#1a0f14;font-weight:650}
 @media(max-width:900px){.sealed .cta.soon{align-items:flex-start}}
 .door-note{margin:1.1rem 0 0;padding-top:1rem;border-top:1px solid #ebe6e8;font-size:.86rem;color:#6f5f67}
+
+/* Smoothness: rows off screen are not drawn, long lists scroll on their own layer, and the menu bar is solid so nothing is blurred on every scroll. */
+.coins li{content-visibility:auto;contain-intrinsic-size:auto 4.2rem}.coins li.note,.coins li.more{content-visibility:visible}
+.coins ul,.market,.side{overscroll-behavior:contain}
+.landing .top nav{background:#f8f4f6;backdrop-filter:none;-webkit-backdrop-filter:none}
+.landing .bigseal{will-change:rotate}
+html:has(.landing){scroll-behavior:smooth}
+@media(prefers-reduced-motion:reduce){html:has(.landing){scroll-behavior:auto}}

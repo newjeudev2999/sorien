@@ -32,6 +32,9 @@ export const adapterAbi = [
 export type Contracts = { vault: Hex; gate: Hex; adapter: Hex; deployBlock: number }
 export type Leaf = { commitment: bigint; index: number; token: Hex; amount: bigint; note: Hex }
 
+type Scan = { deposits: number; at: number; boxes: { blinding: bigint; partial: bigint }[]; bySum: Map<string, Map<bigint, bigint>>; mine: { note: Note; nullifier: bigint }[] }
+const rest = () => new Promise<void>(r => setTimeout(r))
+
 export class Chain {
   tree = new Tree()
   leaves: Leaf[] = []
@@ -46,7 +49,9 @@ export class Chain {
     while (this.next <= head) {
       const to = this.next + this.step - 1n < head ? this.next + this.step - 1n : head
       const logs = await this.pub.getContractEvents({ address: this.c.vault, abi: vaultAbi, fromBlock: this.next, toBlock: to })
+      let t = performance.now()
       for (const l of logs) {
+        if (performance.now() - t > 5) { await rest(); t = performance.now() }
         if (l.eventName === 'NewCommitment') {
           const a = l.args as { commitment: bigint; index: bigint; token: Hex; amount: bigint; note: Hex }
           if (Number(a.index) !== this.tree.size) throw new Error('Missed a vault event. Reload to sync again.')
@@ -58,21 +63,34 @@ export class Chain {
     }
   }
 
-  /** Unspent notes of an account. Notes are checked against the tree, so a bad message cannot fake a balance. */
-  notes(v: View, deposits = 200): Note[] {
-    const boxes = Array.from({ length: deposits }, (_, i) => ({ blinding: depositBlinding(v, i), partial: depositPartial(v, i) }))
-    const out: Note[] = []
-    for (const l of this.leaves) {
-      let n: Note | null = null
+  // What each account owns, worked out once per leaf. Leaves never change, so only new ones are looked at again.
+  private known = new Map<bigint, Scan>()
+  private *scan(v: View, deposits: number): Generator<void> {
+    let k = this.known.get(v.account); if (!k || k.deposits !== deposits) this.known.set(v.account, k = { deposits, at: 0, boxes: [], bySum: new Map(), mine: [] })
+    while (k.boxes.length < deposits) { const i = k.boxes.length; k.boxes.push({ blinding: depositBlinding(v, i), partial: depositPartial(v, i) }); yield }
+    while (k.at < this.leaves.length) {
+      const l = this.leaves[k.at]; let n: Note | null = null
       const d = l.note.length === 2 + 2 * NOTE_BYTES ? decryptNote(l.note, v) : null
       if (d) n = { ...d, amount: l.amount > 0n ? l.amount : d.amount, token: l.amount > 0n ? getAddress(l.token) : d.token, account: v.account, index: l.index }
       if ((!n || commitmentOf(n) !== l.commitment) && l.amount > 0n && l.token.toLowerCase() === ETH.toLowerCase()) {
-        const b = boxes.find(b => complete(b.partial, l.amount, l.token) === l.commitment)
-        n = b ? { amount: l.amount, token: ETH, blinding: b.blinding, account: v.account, index: l.index } : null
+        // Deposits come in a few fixed sizes, so every box is worked out once per size and then looked up.
+        const id = String(l.amount); let m = k.bySum.get(id)
+        if (!m) { m = new Map(); for (const b of k.boxes) { const c = complete(b.partial, l.amount, l.token); if (!m.has(c)) m.set(c, b.blinding); yield } k.bySum.set(id, m); if (this.leaves[k.at] !== l) continue } // someone else finished this leaf while we were paused
+        const blinding = m.get(l.commitment); n = blinding !== undefined ? { amount: l.amount, token: ETH, blinding, account: v.account, index: l.index } : null
       }
-      if (n && n.amount > 0n && commitmentOf(n) === l.commitment && !this.spent.has(nullifierOf(n, v.nullKey))) out.push(n)
+      if (n && n.amount > 0n && commitmentOf(n) === l.commitment) k.mine.push({ note: n, nullifier: nullifierOf(n, v.nullKey) })
+      k.at++; yield
     }
-    return out
+  }
+  private scanning: Promise<void> = Promise.resolve()
+  /** Does the scan in slices of a few milliseconds, so a page that is drawing never stops. */
+  prepare(v: View, deposits = 200) {
+    return (this.scanning = this.scanning.catch(() => {}).then(async () => { const g = this.scan(v, deposits); let t = performance.now(); while (!g.next().done) if (performance.now() - t > 5) { await rest(); t = performance.now() } }))
+  }
+  /** Unspent notes of an account. Notes are checked against the tree, so a bad message cannot fake a balance. */
+  notes(v: View, deposits = 200): Note[] {
+    const g = this.scan(v, deposits); while (!g.next().done); // whatever prepare() has not already done
+    return this.known.get(v.account)!.mine.filter(m => !this.spent.has(m.nullifier)).map(m => ({ ...m.note }))
   }
 
   /** What a trade pays before our fees, straight from the pool the coin trades in. */

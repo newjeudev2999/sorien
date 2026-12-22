@@ -167,8 +167,8 @@ class Store {
     try { r = await fetch(this.cfg.relayer + path, b ? { method: 'POST', headers: { 'content-type': 'application/json' }, body: json(b) } : undefined) } catch { throw new Error('The relayer is not answering. Your balance is safe, try again in a minute.') }
     const j = unjson(await r.text()); if (!r.ok) throw Object.assign(new Error(ERR[j.error] ?? j.error), { status: r.status }); return j
   }
-  get keys() { return this.seed ? deriveAccount(this.seed) : null }
-  get agentKeys() { return this.seed ? deriveAccount(this.seed, 1) : null }
+  get keys() { return this.accounts()?.main ?? null }
+  get agentKeys() { return this.accounts()?.agent ?? null }
   private cache: { seed: Hex | null; main?: ReturnType<typeof deriveAccount>; agent?: ReturnType<typeof deriveAccount> } = { seed: null }
   accounts() {
     if (!this.seed) return null
@@ -182,11 +182,12 @@ class Store {
     try {
       await this.chain.sync(); this.syncError = ''
       const a = this.accounts()
-      if (a) {
+      if (a) { await this.chain.prepare(a.main.view); await this.chain.prepare(a.agent.view) }
+      if (a && this.accounts() === a) {
         for (const t of this.tickets.filter(t => t.state === 'waiting')) if (t.nullifiers.some(n => this.chain!.spent.has(BigInt(n)))) t.state = 'left'
         disk.set('tickets', this.tickets)
         const held = new Set(this.tickets.filter(t => t.state === 'waiting').flatMap(t => t.nullifiers))
-        const free = (v: View) => this.chain!.notes(v).filter(n => !held.has(String(nullifierOf(n, v.nullKey))))
+        const free = (v: View) => this.chain!.notes(v).filter(n => !held.size || !held.has(String(nullifierOf(n, v.nullKey))))
         this.notes = free(a.main.view); this.pocket = free(a.agent.view)
       }
       this.synced = true

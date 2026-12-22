@@ -1,6 +1,5 @@
 // The landing page's motion, laid over the page as it is. Nothing here changes what the page says or where things sit.
 // Everything starts from a class on the root, so a browser that asks for less motion gets the still page.
-import Lenis from 'lenis'
 
 const clamp = (x: number) => Math.min(1, Math.max(0, x))
 const HEX = '0123456789abcdef'
@@ -10,12 +9,6 @@ export function startMotion(root: HTMLElement, still: boolean) {
   root.classList.add('m')
   const off: (() => void)[] = [], fine = matchMedia('(hover: hover) and (pointer: fine)').matches
   const ready = setTimeout(() => root.classList.add('ready'), 80); off.push(() => clearTimeout(ready))
-
-  // Weighted scrolling on desktop only. Phones keep their own, which is already right.
-  if (fine) {
-    const lenis = new Lenis({ lerp: .1, anchors: true }); let r = requestAnimationFrame(function f(t) { lenis.raf(t); r = requestAnimationFrame(f) })
-    off.push(() => { cancelAnimationFrame(r); lenis.destroy() })
-  }
 
   /** The answer decodes out of hash digits, then holds. */
   function decode(b: HTMLElement, wait: number) {
@@ -34,11 +27,13 @@ export function startMotion(root: HTMLElement, still: boolean) {
   // One scroll reader drives everything tied to position.
   const hero = root.querySelector<HTMLElement>('.hero'), moves = root.querySelector<HTMLElement>('.moves')
   let raf = 0, last = scrollY
-  const fit = () => root.classList.toggle('stick', !!hero && hero.offsetHeight <= innerHeight)
+  let tall = 1, was = -1
+  const fit = () => { tall = hero?.offsetHeight || 1; root.classList.toggle('stick', !!hero && tall <= innerHeight) }
   function read() {
     raf = 0; const y = scrollY, vh = innerHeight
-    if (hero) root.style.setProperty('--h', clamp(y / hero.offsetHeight).toFixed(3))
-    if (moves) { const r = moves.getBoundingClientRect(); root.style.setProperty('--m', clamp((vh * .78 - r.top) / (r.height * .9 + vh * .1)).toFixed(3)) }
+    // Only the hero listens to this, and only while it is still on screen, so the rest of the page is never restyled by a scroll.
+    const h = clamp(y / tall); if (hero && h !== was) { was = h; hero.style.setProperty('--h', h.toFixed(3)) }
+    if (moves) { const r = moves.getBoundingClientRect(); moves.style.setProperty('--m', clamp((vh * .78 - r.top) / (r.height * .9 + vh * .1)).toFixed(3)) }
     root.classList.toggle('away', y > last && y > 400); last = y
   }
   const on = () => { raf ||= requestAnimationFrame(read) }, size = () => { fit(); on() }

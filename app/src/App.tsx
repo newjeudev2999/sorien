@@ -1,6 +1,6 @@
 import { HOME_URL } from './site'
 import { Seal, Wordmark } from './brand'
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { memo, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { createChart, ColorType, CrosshairMode, LineStyle, LineType, type ISeriesApi } from 'lightweight-charts'
 import { formatEther, isAddress, parseEther, type Hex } from 'viem'
 import { ETH } from './zk/core'
@@ -31,6 +31,14 @@ const Pic = ({ c }: { c: Coin }) => { const [f, setF] = useState({ u: '', n: 0 }
 const Chg = ({ v }: { v: number | null }) => (v == null ? <span className="chg">new</span> : <span className={`chg ${v >= 0 ? 'up' : 'down'}`}>{v >= 0 ? '+' : ''}{v.toFixed(1)}%</span>)
 
 const SORTS: [Sort, string][] = [['trending', 'Hot'], ['volume', 'Vol'], ['new', 'New'], ['gainers', 'Gainers'], ['losers', 'Losers'], ['mcap', 'Cap']]
+type RowProps = { c: Coin; on: boolean; wide: boolean; share: number; quick: string; off: boolean; busy: boolean; open: () => void; buy: () => void }
+/** One coin in the list. It is drawn again only when something it shows has changed, which most updates do not do. */
+const Row = memo(function Row({ c, on, wide, share, quick, off, busy, open, buy }: RowProps) {
+  return <li><button className={on ? 'row on' : 'row'} onClick={open}>
+    <Pic c={c} /><span className="sym"><b>{c.symbol}</b><small>{c.name}{wide && c.launchedAt ? ` · ${age(c.launchedAt)}` : ''}</small></span>{wide ? <><span className="wc">{price(c.priceUsd)}</span><span className="wc"><b>{usd(c.marketCapUsd)}</b></span><span className="wc wv">{usd(c.volume24hUsd)}<i><i style={{ width: `${Math.max(3, Math.min(100, share * 100))}%` }} /></i></span><span className="wc dim">{c.volume1hUsd != null ? usd(c.volume1hUsd) : ''}</span><span className="wc dim">{c.liquidityUsd ? usd(c.liquidityUsd) : ''}</span><span className="wc"><Chg v={c.change24hPct} /></span></> : <span className="r"><b>{usd(c.marketCapUsd)}</b><Chg v={c.change24hPct} /></span>}</button>
+    {quick !== '' && <button className="qb" disabled={off} aria-label={`Quick buy ${c.symbol} with ${quick} ETH`} onClick={buy}>{busy ? '…' : <><Bolt />{wide ? `Buy ${quick}` : quick}</>}</button>}</li>
+}, (a, b) => a.c === b.c && a.on === b.on && a.wide === b.wide && a.quick === b.quick && a.off === b.off && a.busy === b.busy && Math.abs(a.share - b.share) < .005)
+
 function Coins({ pick, wide, widen }: { pick: () => void; wide: boolean; widen: (w: boolean) => void }) {
   const s = useStore(), [q, setQ] = useShared('q', () => ''), [found, setFound] = useState<Coin[] | null>(null)
   useEffect(() => { if (q.trim().length < 2) { setFound(null); return } let live = true; const t = setTimeout(async () => { const r = await store.loadCoins(q.trim()); if (live) setFound(r) }, 250); return () => { live = false; clearTimeout(t) } }, [q])
@@ -58,9 +66,7 @@ function Coins({ pick, wide, widen }: { pick: () => void; wide: boolean; widen: 
     {wide && !found && !starred && spots.length > 0 && <div className="spots">{spots.map(([tag, c, foot]) => <button key={tag} className="spot" onClick={() => { store.coin = c; store.bump(); pick() }}>
       <small>{tag}</small><span className="spot-b"><Pic c={c} /><span className="sym"><b>{c.symbol}</b><small>{c.name}</small></span><Chg v={c.change24hPct} /></span><span className="spot-f"><b>{price(c.priceUsd)}</b><span>{foot}</span></span></button>)}</div>}
     {wide && <div className="wth"><span>Coin</span>{th('Price')}{th('Market cap', 'mcap')}{th('Volume 24h', 'volume')}{th('Volume 1h')}{th('Liquidity')}{th('24h', 'gainers', 'losers')}<span /></div>}
-    <ul onScroll={e => { const u = e.currentTarget; if (!found && !starred && u.scrollTop + u.clientHeight > u.scrollHeight - 400) void store.loadMore() }}>{list.map(c => <li key={c.address}><button className={s.coin && same(c.address, s.coin.address) ? 'row on' : 'row'} onClick={() => { store.coin = c; store.bump(); pick() }}>
-      <Pic c={c} /><span className="sym"><b>{c.symbol}</b><small>{c.name}{wide && c.launchedAt ? ` · ${age(c.launchedAt)}` : ''}</small></span>{wide ? <><span className="wc">{price(c.priceUsd)}</span><span className="wc"><b>{usd(c.marketCapUsd)}</b></span><span className="wc wv">{usd(c.volume24hUsd)}<i><i style={{ width: `${Math.max(3, Math.min(100, (c.volume24hUsd / top) * 100))}%` }} /></i></span><span className="wc dim">{c.volume1hUsd != null ? usd(c.volume1hUsd) : ''}</span><span className="wc dim">{c.liquidityUsd ? usd(c.liquidityUsd) : ''}</span><span className="wc"><Chg v={c.change24hPct} /></span></> : <span className="r"><b>{usd(c.marketCapUsd)}</b><Chg v={c.change24hPct} /></span>}</button>
-      {s.seed && <button className="qb" disabled={!!s.step || !toWei(quick)} aria-label={`Quick buy ${c.symbol} with ${quick} ETH`} onClick={() => quickBuy(c)}>{busy === c.address ? '…' : <><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M13 3 5 14h6l-1 7 8-11h-6l1-7Z" /></svg>{wide ? `Buy ${quick}` : quick}</>}</button>}</li>)}
+    <ul onScroll={e => { const u = e.currentTarget; if (!found && !starred && u.scrollTop + u.clientHeight > u.scrollHeight - 400) void store.loadMore() }}>{list.map(c => <Row key={c.address} c={c} on={!!s.coin && same(c.address, s.coin.address)} wide={wide} share={c.volume24hUsd / top} quick={s.seed ? quick : ''} off={!!s.step || !toWei(quick)} busy={busy === c.address} open={() => { store.coin = c; store.bump(); pick() }} buy={() => quickBuy(c)} />)}
       {!found && !starred && s.more && <li className="note more">Loading more coins</li>}
       {starred && !found && !wl.length && <li className="note more">{watch.length ? 'Loading your watchlist' : 'Star a coin from its chart to keep it here. The list stays on this device.'}</li>}
       {!found && !starred && !list.length && !s.coinsError && <li className="note more">Loading coins</li>}
@@ -363,7 +369,7 @@ function Market({ coin }: { coin: Coin }) {
     }).catch(() => live && setTrades(t => t ?? []))
     const t2 = () => store.holders(coin.address).then(x => { if (live) setHolders(x) }).catch(() => live && setHolders(h => h ?? []))
     void store.facts(coin.address)
-    void t1(); void t2(); const a = setInterval(t1, 3000), b = setInterval(t2, 30000), c = setInterval(() => tick(x => x + 1), 1000)
+    void t1(); void t2(); const a = setInterval(t1, 3000), b = setInterval(t2, 30000), c = setInterval(() => { if (!document.hidden) tick(x => x + 1) }, 5000)
     return () => { live = false; clearInterval(a); clearInterval(b); clearInterval(c) }
   }, [coin.address])
   const k = coin.quote.usd, supply = big(coin.supply), burned = big(coin.burned), stage = coin.graduation, top = (holders ?? []).reduce((a, h) => a + h.pct, 0)
@@ -566,12 +572,12 @@ function Terminal() {
     <main ref={mainRef} className={view === 'pulse' ? 'pulsing' : `${list ? 'listing' : ''}${wide ? ' wide' : ''}`}>
       {view === 'pulse' ? <Pulse open={x => { store.coin = x; store.bump(); setView('terminal'); setT('Trade') }} /> : <>
       <Coins wide={wide} widen={widen} pick={() => { setList(false); setT('Trade'); if (wide) widen(false) }} />
-      <section className="mid">{c ? <>
+      {!wide && <><section className="mid">{c ? <>
         <div className="head"><button className="coin" onClick={() => setList(!list)}><Pic c={c} /><span><b>{c.symbol}</b><small>{c.name}</small></span><em>Change</em></button>
           <p className="px"><b key={c.priceUsd} className="tick">{price(c.priceUsd)}</b></p><Changes coin={c} /><HeadTools coin={c} />
 </div>
         <Chart coin={c} /><Positions go={setT} /></> : <p className="note">{s.coinsError || 'Loading coins'}</p>}</section>
-      {c && <Market coin={c} />}</>}
+      {c && <Market coin={c} />}</>}</>}
       <section className="side">{t === 'Trade' ? <>{c && <Trade coin={c} />}<Wallet go={setT} /></> : t === 'Deposit' ? <Deposit /> : t === 'Withdraw' ? <Withdraw /> : t === 'Agent' ? <Agent /> : <Account />}</section>
     </main></div>
 }

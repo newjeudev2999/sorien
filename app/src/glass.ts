@@ -68,31 +68,32 @@ export function startGlass(canvas: HTMLCanvasElement, paint: Painter, opts: Glas
   gl.useProgram(prog)
   gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer()); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW)
   const loc = gl.getAttribLocation(prog, 'p'); gl.enableVertexAttribArray(loc); gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0)
-  const U = (n: string) => gl.getUniformLocation(prog, n)
+  const locs = new Map<string, WebGLUniformLocation | null>(), U = (n: string) => { if (!locs.has(n)) locs.set(n, gl.getUniformLocation(prog, n)); return locs.get(n)! }
   const mk = (unit: number) => { const t = gl.createTexture(); gl.activeTexture(gl.TEXTURE0 + unit); gl.bindTexture(gl.TEXTURE_2D, t)
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR)
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE); return t }
   mk(0); mk(1); gl.uniform1i(U('chart'), 0); gl.uniform1i(U('seen'), 1)
   const art = document.createElement('canvas'), art2 = document.createElement('canvas')
-  let W = 0, H = 0, dpr = 1, raf = 0, last = ''
+  let W = 0, H = 0, dpr = 1, raf = 0, last = '', shown = true, from = 0
   const upload = (force = false) => {
     const key = opts.key()
     if (!force && key === last) return; last = key
     for (const [i, c] of [art, art2].entries()) { paint(c.getContext('2d')!, c.width, c.height, i === 1); gl.activeTexture(gl.TEXTURE0 + i); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, c); gl.generateMipmap(gl.TEXTURE_2D) }
   }
   const size = () => {
-    dpr = Math.min(2, devicePixelRatio || 1); const r = canvas.getBoundingClientRect()
+    dpr = Math.min(1.25, devicePixelRatio || 1); const r = canvas.getBoundingClientRect()
     W = canvas.width = Math.max(1, Math.round(r.width * dpr)); H = canvas.height = Math.max(1, Math.round(r.height * dpr))
     art.width = art2.width = Math.min(2048, W); art.height = art2.height = Math.min(1400, H); gl.viewport(0, 0, W, H); upload(true)
   }
   // The lens drifts on its own, and follows a finger or a pointer when there is one.
   const aim = { x: .7, y: .45, live: 0 }, now = { x: .7, y: .45 }
-  const move = (e: PointerEvent) => { const r = canvas.getBoundingClientRect(), x = (e.clientX - r.left) / r.width, y = (e.clientY - r.top) / r.height; if (y < -.1 || y > 1.1) return; aim.x = x; aim.y = y; aim.live = performance.now() }
+  const move = (e: PointerEvent) => { const r = canvas.getBoundingClientRect(), x = (e.clientX - r.left) / r.width, y = (e.clientY - r.top) / r.height; if (y < -.1 || y > 1.1) return; aim.x = x; aim.y = y; aim.live = performance.now(); if (shown && !raf) raf = requestAnimationFrame(frame) }
   window.addEventListener('pointermove', move, { passive: true })
   const ro = new ResizeObserver(size); ro.observe(canvas); size()
-  let shown = true; const io = new IntersectionObserver(([e]) => { shown = e.isIntersecting; if (shown && !opts.still) { cancelAnimationFrame(raf); raf = requestAnimationFrame(frame) } }); io.observe(canvas)
+  shown = true; const io = new IntersectionObserver(([e]) => { shown = e.isIntersecting; if (shown && !raf) { from = 0; raf = requestAnimationFrame(frame) } }); io.observe(canvas)
   const t0 = performance.now() - (opts.still ? 5000 : 0); let tick = 0
   const frame = (ms: number) => {
+    raf = 0; from ||= ms
     const t = (ms - t0) / 1000, idle = ms - aim.live > 2500
     const [ix, iy] = (opts.idle ?? (t => [.64 + Math.sin(t * .23) * .2, .42 + Math.sin(t * .31 + 1) * .12]))(t), tx = idle ? ix : aim.x, ty = idle ? iy : aim.y
     now.x += (tx - now.x) * .06; now.y += (ty - now.y) * .06
@@ -105,10 +106,11 @@ export function startGlass(canvas: HTMLCanvasElement, paint: Painter, opts: Glas
     gl.uniform1f(U('bend'), 2.4 + (1 - ease) * 5); gl.uniform1f(U('frost'), 3.1 + (1 - ease) * 3)
     gl.uniform1f(U('pan'), now.x); gl.uniform1f(U('t'), opts.still ? 0 : t % 100)
     gl.drawArrays(gl.TRIANGLES, 0, 3)
-    if (shown && (!opts.still || t < 1.9)) raf = requestAnimationFrame(frame)
+    // It settles, then rests until a pointer moves over it. A page nobody is touching costs nothing.
+    if (shown && (ms - from < 2200 || (!opts.still && !idle))) raf = requestAnimationFrame(frame)
   }
   raf = requestAnimationFrame(frame)
-  const vis = () => { cancelAnimationFrame(raf); if (!document.hidden) raf = requestAnimationFrame(frame) }
+  const vis = () => { cancelAnimationFrame(raf); raf = 0; if (!document.hidden) raf = requestAnimationFrame(frame) }
   document.addEventListener('visibilitychange', vis)
   return () => { cancelAnimationFrame(raf); ro.disconnect(); io.disconnect(); window.removeEventListener('pointermove', move); document.removeEventListener('visibilitychange', vis); gl.getExtension('WEBGL_lose_context')?.loseContext() }
 }
