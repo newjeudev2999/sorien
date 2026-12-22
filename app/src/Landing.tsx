@@ -20,13 +20,14 @@ const L = ({ children }: { children: React.ReactNode }) => <span className="ln">
 /** The hero: the seal, huge and cropped in the corner, and the line. The seal turns a little as the page scrolls away. */
 function Hero() {
   return <section className="hero">
-    <div className="stage sealed">
+    <div className="stage sealed shown">
       <svg className="bigseal" viewBox="-70 -70 606 606" aria-hidden="true"><circle cx="233" cy="233" r="303" /><path d={SEAL} fillRule="evenodd" /></svg>
       <div className="stage-copy">
         <div><h1><L>Trade behind</L><L>the glass.</L></h1>
           <p className="line">The post-quantum private trading terminal on Robinhood Chain. 0% platform fee.</p></div>
         <div className="cta soon"><p>Coming soon</p><a className="go" href={APP_URL}>Trade alpha</a></div>
       </div>
+      <picture className="win"><source media="(max-width:900px)" srcSet="/terminal-phone.webp" /><img src="/terminal.webp" width="1600" height="960" alt="The Sorien terminal: a coin's chart, the buy panel and a private balance. The coins shown are made up." fetchPriority="high" /></picture>
     </div>
   </section>
 }

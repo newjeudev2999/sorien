@@ -28,7 +28,7 @@ export function startMotion(root: HTMLElement, still: boolean) {
   const hero = root.querySelector<HTMLElement>('.hero'), moves = root.querySelector<HTMLElement>('.moves')
   let raf = 0, last = scrollY
   let tall = 1, was = -1
-  const fit = () => { tall = hero?.offsetHeight || 1; root.classList.toggle('stick', !!hero && tall <= innerHeight) }
+  const fit = () => { tall = hero?.getBoundingClientRect().height || 1; root.classList.toggle('stick', !!hero && tall <= innerHeight) }
   function read() {
     raf = 0; const y = scrollY, vh = innerHeight
     // Only the hero listens to this, and only while it is still on screen, so the rest of the page is never restyled by a scroll.

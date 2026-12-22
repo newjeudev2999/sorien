@@ -400,13 +400,13 @@ function Market({ coin }: { coin: Coin }) {
       <div><dt>Liquidity</dt><dd className={coin.liquidityUsd != null && coin.liquidityUsd < 2000 ? 'warn' : ''}>{coin.liquidityUsd != null ? usd(coin.liquidityUsd) : '…'}</dd></div>
       <div><dt>Creator</dt><dd>{coin.creator ? <Copy text={coin.creator}>{short(coin.creator)}</Copy> : '…'}</dd></div>
     </dl></div>
-    <div className="blk"><h4>Buys and sells<span className="seg mini-seg" role="group" aria-label="Window">{(['5m', '1h', 'all'] as const).map(x => <button key={x} aria-pressed={win === x} onClick={() => setWin(x)}>{x === 'all' ? 'All' : x}</button>)}</span></h4>
-      <div className="flow"><i style={{ width: `${flow * 100}%` }} /></div><p className="flow-l"><span>{usd(bv)} bought</span><span>{usd(sv)} sold</span></p>
-      {!covers && <p className="empty">Only the last 100 trades are counted, which is less than this window.</p>}</div>
     <div className="blk"><h4>Top holders<small>{holders?.length ? `top ${holders.length} own ${top.toFixed(1)}%` : ''}</small></h4>
       {holders?.length ? <><div className="hbar">{holders.map(h => <i key={h.address} style={{ flexGrow: h.pct }} title={`${h.pct.toFixed(2)}%`} />)}<b style={{ flexGrow: Math.max(0, 100 - top) }} /></div>
         <ul className="hl">{holders.slice(0, 5).map((h, i) => <li key={h.address}><span>{i + 1}</span><code>{short(h.address)}</code>{h.isCreator && <em>dev</em>}<b>{h.pct.toFixed(2)}%</b></li>)}</ul></> : <p className="empty">{holders ? 'No holder data.' : 'Loading'}</p>}</div>
-    <div className="blk tape"><h4>Trades<span className="seg mini-seg" role="group" aria-label="Show trades">{(['all', 'big', 'dev'] as const).map(x => <button key={x} aria-pressed={only === x} onClick={() => setOnly(x)}>{x === 'all' ? 'All' : x === 'big' ? 'Big' : 'Dev'}</button>)}</span></h4>
+    <div className="blk tape"><h4 className="fl-h">Buys and sells<span className="seg mini-seg" role="group" aria-label="Window">{(['5m', '1h', 'all'] as const).map(x => <button key={x} aria-pressed={win === x} onClick={() => setWin(x)}>{x === 'all' ? 'All' : x}</button>)}</span></h4>
+      <div className="flow"><i style={{ width: `${flow * 100}%` }} /></div><p className="flow-l"><span>{usd(bv)} bought</span><span>{usd(sv)} sold</span></p>
+      {!covers && <p className="empty">Only the last 100 trades are counted, which is less than this window.</p>}
+      <h4>Trades<span className="seg mini-seg" role="group" aria-label="Show trades">{(['all', 'big', 'dev'] as const).map(x => <button key={x} aria-pressed={only === x} onClick={() => setOnly(x)}>{x === 'all' ? 'All' : x === 'big' ? 'Big' : 'Dev'}</button>)}</span></h4>
       {shown.length ? <ul>{shown.slice(0, 30).map(t => { const ours = vault.includes(t.sender.toLowerCase()), d = isDev(t), w = usdOf(t) >= bigAt; return <li key={t.id} className={[fresh(t.id) && seen.current.size > (trades?.length ?? 0) ? 'new' : '', w ? 'whale' : ''].join(' ')}>
         <span className={t.isBuy ? 'buy' : 'sell'}>{t.isBuy ? 'Buy' : 'Sell'}</span><b>{usd(usdOf(t))}</b><code>{ours ? <em>Sorien</em> : d ? <em className="dev">Dev</em> : short(t.sender)}</code><time>{ago(t.t)}</time></li> })}</ul> : <p className="empty">{trades ? only === 'dev' ? 'No dev trades in the last 100.' : only === 'big' ? 'No big trades lately.' : 'No trades yet.' : 'Loading'}</p>}</div>
   </section>
@@ -573,12 +573,12 @@ function Terminal() {
     <main ref={mainRef} className={view === 'pulse' ? 'pulsing' : `${list ? 'listing' : ''}${wide ? ' wide' : ''}`}>
       {view === 'pulse' ? <Pulse open={x => { store.coin = x; store.bump(); setView('terminal'); setT('Trade') }} /> : <>
       <Coins wide={wide} widen={widen} pick={() => { setList(false); setT('Trade'); if (wide) widen(false) }} />
-      {!wide && <><section className="mid">{c ? <>
+      {!wide && <div className="center"><section className="mid">{c ? <>
         <div className="head"><button className="coin" onClick={() => setList(!list)}><Pic c={c} /><span><b>{c.symbol}</b><small>{c.name}</small></span><em>Change</em></button>
           <p className="px"><b key={c.priceUsd} className="tick">{price(c.priceUsd)}</b></p><Changes coin={c} /><HeadTools coin={c} />
 </div>
         <Chart coin={c} /><Positions go={setT} /></> : <p className="note">{s.coinsError || 'Loading coins'}</p>}</section>
-      {c && <Market coin={c} />}</>}</>}
+      {c && <Market coin={c} />}</div>}</>}
       <section className="side">{t === 'Trade' ? <>{c && <Trade coin={c} />}<Wallet go={setT} /></> : t === 'Deposit' ? <Deposit /> : t === 'Withdraw' ? <Withdraw /> : t === 'Agent' ? <Agent /> : <Account />}</section>
     </main></div>
 }
