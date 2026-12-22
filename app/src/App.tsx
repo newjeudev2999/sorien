@@ -1,3 +1,4 @@
+import { HOME_URL } from './site'
 import { Seal, Wordmark } from './brand'
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { createChart, ColorType, CrosshairMode, LineStyle, LineType, type ISeriesApi } from 'lightweight-charts'
@@ -525,8 +526,8 @@ void store.start()
 export default function Entry() { return useStore().seed ? <Terminal /> : <Door /> }
 function Door() {
   return <div className="door"><Seal s={900} className="door-mark" aria-hidden="true" />
-    <a className="brand" href="#home" aria-label="Sorien home"><Seal s={32} /><Wordmark h={17} /></a>
-    <main className="door-card"><Start /></main></div>
+    <a className="brand" href={HOME_URL} aria-label="Sorien home"><Seal s={32} /><Wordmark h={17} /></a>
+    <main className="door-card"><Start /><p className="door-note">This is an alpha. It's unfinished and unaudited, so start small.</p></main></div>
 }
 function Terminal() {
   const s = useStore(), [t, setT] = useState<(typeof TABS)[number]>('Trade'), [list, setList] = useState(false), [view, setView] = useState<'terminal' | 'pulse'>('terminal'); tab = setT
@@ -554,7 +555,7 @@ function Terminal() {
   }
   useEffect(() => { const f = (e: KeyboardEvent) => { if (e.key === 'Escape' && desk && view === 'terminal' && !open && !/INPUT|TEXTAREA|SELECT/.test((e.target as HTMLElement).tagName)) widen(true) }; addEventListener('keydown', f); return () => removeEventListener('keydown', f) })
   return <div className="app">
-    <header><a className="brand" href="#home" aria-label="Sorien home"><Seal s={32} /><Wordmark h={17} /></a>
+    <header><a className="brand" href={HOME_URL} aria-label="Sorien home"><Seal s={32} /><Wordmark h={17} /></a>
       <div className="seg viewsw" role="group" aria-label="View">{(['terminal', 'pulse'] as const).map(v => <button key={v} aria-pressed={view === v} onClick={() => setView(v)}>{v === 'terminal' ? 'Terminal' : 'Pulse'}</button>)}</div>
       {view === 'terminal' && <TopSearch />}
       <nav aria-label="Sections">{s.seed && TABS.map(x => <button key={x} aria-current={x === t ? 'page' : undefined} onClick={() => setT(x)}>{x}</button>)}</nav>

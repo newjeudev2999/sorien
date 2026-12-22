@@ -1,3 +1,4 @@
+import { RP_ID } from './site'
 import { useSyncExternalStore } from 'react'
 import { createPublicClient, createWalletClient, defineChain, formatEther, http, encodeAbiParameters, isAddress, keccak256, parseAbiItem, concat, toHex, type Hex, type PublicClient } from 'viem'
 import { createMarket } from './market'
@@ -199,7 +200,7 @@ class Store {
     if (!passkeysWork()) throw new Error('This browser has no passkeys. Try an up-to-date Safari, Chrome or Edge.')
     try {
       const c = await navigator.credentials.create({ publicKey: {
-        rp: { name: 'Sorien', id: location.hostname }, challenge: rand(),
+        rp: { name: 'Sorien', id: RP_ID }, challenge: rand(),
         user: { id: crypto.getRandomValues(new Uint8Array(16)), name: 'Sorien account', displayName: 'Sorien account' },
         pubKeyCredParams: [{ type: 'public-key', alg: -7 }, { type: 'public-key', alg: -257 }],
         authenticatorSelection: { residentKey: 'required', requireResidentKey: true, userVerification: 'required' },
@@ -212,7 +213,7 @@ class Store {
   }
   async signIn() { if (!passkeysWork()) throw new Error('This browser has no passkeys.'); try { this.use(await this.assert()) } catch (e) { throw new Error(friendly(e)) } }
   private async assert(id?: ArrayBuffer) {
-    const c = await navigator.credentials.get({ publicKey: { challenge: rand(), rpId: location.hostname, userVerification: 'required', allowCredentials: id ? [{ type: 'public-key', id }] : [], extensions: { prf: { eval: { first: SALT } } } as AuthenticationExtensionsClientInputs } })
+    const c = await navigator.credentials.get({ publicKey: { challenge: rand(), rpId: RP_ID, userVerification: 'required', allowCredentials: id ? [{ type: 'public-key', id }] : [], extensions: { prf: { eval: { first: SALT } } } as AuthenticationExtensionsClientInputs } })
     const out = prfOf(c)?.prf?.results?.first; if (!out) throw new Error(NO_PRF); return out
   }
   private use(out: ArrayBuffer) {

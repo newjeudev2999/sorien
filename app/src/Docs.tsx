@@ -1,3 +1,4 @@
+import { ALPHA, APP_URL, HOME_URL } from './site'
 import { useEffect, useState } from 'react'
 import { Seal, Wordmark } from './brand'
 
@@ -51,13 +52,14 @@ const DOCS: [id: string, title: string, body: (c?: Contracts) => React.ReactNode
     <p>The source is at <a href="https://github.com/newjeudev2999/sorien" target="_blank" rel="noreferrer">github.com/newjeudev2999/sorien</a>.</p></>],
 ]
 
+const APP_LINK = ALPHA ? '#app' : APP_URL
 export default function Docs() {
   const [c, set] = useState<Contracts>()
   useEffect(() => { fetch('/config.json').then(r => r.json()).then(j => j.contracts && set(j.contracts)).catch(() => {}) }, [])
   const go = (id: string) => document.getElementById(`d-${id}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' })
   return <div className="docs">
-    <header className="top"><a href="#home" className="brand" aria-label="Sorien home"><Seal s={34} /><Wordmark h={20} /></a>
-      <nav><a href="#home">Home</a><a className="go small" href="#app">Enter Sorien</a></nav></header>
+    <header className="top"><a href={HOME_URL} className="brand" aria-label="Sorien home"><Seal s={34} /><Wordmark h={20} /></a>
+      <nav><a href={HOME_URL}>Home</a><a className="go small" href={APP_LINK}>Trade alpha</a></nav></header>
     <div className="docs-in">
       <aside><ul>{DOCS.map(([id, t]) => <li key={id}><button onClick={() => go(id)}>{t}</button></li>)}</ul></aside>
       <main><h1>Docs</h1>

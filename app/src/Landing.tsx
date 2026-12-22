@@ -1,3 +1,4 @@
+import { APP_URL } from './site'
 import { useEffect, useRef, useState } from 'react'
 import { SEAL, Seal, WORD, Wordmark } from './brand'
 import { INK, PINK, startGlass, type Painter } from './glass'
@@ -17,20 +18,20 @@ function useCap() {
 const L = ({ children }: { children: React.ReactNode }) => <span className="ln"><i>{children}</i></span>
 
 /** The hero: the seal, huge and cropped in the corner, and the line. The seal turns a little as the page scrolls away. */
-function Hero({ enter }: { enter: () => void }) {
+function Hero() {
   return <section className="hero">
     <div className="stage sealed">
       <svg className="bigseal" viewBox="-70 -70 606 606" aria-hidden="true"><circle cx="233" cy="233" r="303" /><path d={SEAL} fillRule="evenodd" /></svg>
       <div className="stage-copy">
         <div><h1><L>Trade behind</L><L>the glass.</L></h1>
-          <p className="line">The post-quantum private trading terminal on Robinhood Chain.</p></div>
-        <div className="cta"><span className="fee">0% platform fee</span><button className="go" onClick={enter}>Enter Sorien</button></div>
+          <p className="line">The post-quantum private trading terminal on Robinhood Chain. 0% platform fee.</p></div>
+        <div className="cta soon"><p>Coming soon</p><a className="go" href={APP_URL}>Trade alpha</a></div>
       </div>
     </div>
   </section>
 }
 
-function End({ enter }: { enter: () => void }) {
+function End() {
   const cv = useRef<HTMLCanvasElement>(null), [gl, setGl] = useState(true), [vault, setVault] = useState<string>()
   useEffect(() => { fetch('/config.json').then(r => r.json()).then(j => setVault(j.contracts?.vault)).catch(() => {}) }, [])
   useEffect(() => {
@@ -48,7 +49,7 @@ function End({ enter }: { enter: () => void }) {
     {gl ? <canvas ref={cv} className="glass" aria-hidden="true" /> : <Wordmark className="huge" h={300} />}
     <div className="end-copy">
       <h2><L>Nobody's watching.</L><L>That's the point.</L></h2>
-      <button className="go" onClick={enter}>Enter Sorien</button>
+      <a className="go" href={APP_URL}>Trade alpha</a>
     </div>
     <nav className="foot" aria-label="Sorien links"><a href="#docs">Docs</a><a href="https://github.com/newjeudev2999/sorien" target="_blank" rel="noreferrer">GitHub</a>{vault && <a href={`https://robinhoodchain.blockscout.com/address/${vault}`} target="_blank" rel="noreferrer">Vault contract</a>}<a href="https://www.coingecko.com/en/api" target="_blank" rel="noreferrer">Data by CoinGecko</a></nav>
   </footer>
@@ -131,14 +132,14 @@ function Faq() {
   </section>
 }
 
-export function Landing({ enter }: { enter: () => void }) {
+export function Landing() {
   const root = useRef<HTMLDivElement>(null)
   useEffect(() => startMotion(root.current!, still), [])
   return <div className="landing" ref={root}>
     <header className="top"><a href="#" className="brand" aria-label="Sorien home"><Seal s={34} /><Wordmark h={20} /></a>
-      <nav><a href="#how">How it works</a><a href="#docs">Docs</a><button className="go small" onClick={enter}>Enter Sorien</button></nav></header>
-    <Hero enter={enter} />
+      <nav><a href="#how">How it works</a><a href="#docs">Docs</a><a className="go small" href={APP_URL}>Trade alpha</a></nav></header>
+    <Hero />
     <div className="sheet"><How /><Quantum /><Agent /><Faq />
-      <End enter={enter} /></div>
+      <End /></div>
   </div>
 }
