@@ -562,3 +562,9 @@ html:not(.dark):not(.midnight) .w-chain i{background:var(--line2)}html:not(.dark
   .widelist .qb{height:2.5rem;padding:0 1.05rem;font-size:.86rem;white-space:nowrap}
 }
 @media(prefers-reduced-motion:reduce){.app .spot{transition:none}.app .spot:hover:not(:disabled){transform:none}}
+
+/* The door: the sign-in card on the same ink stage as the landing page. The terminal is not on the page behind it. */
+.door{position:relative;min-height:100dvh;overflow:hidden;background:#1a0f14;display:grid;place-items:center;padding:5.5rem 1.1rem 2rem}
+.door>.brand{position:absolute;left:1.4rem;top:1.3rem;z-index:2;color:#f0e9ec}
+.door-mark{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);opacity:.09;pointer-events:none;max-width:none}
+.door-card{position:relative;z-index:1;width:min(27rem,100%);background:#fff;color:#1a0f14;border-radius:30px;padding:2.1rem 2rem 1.9rem}

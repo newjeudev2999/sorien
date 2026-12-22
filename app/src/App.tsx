@@ -504,7 +504,7 @@ function Start() {
     {back ? <><button className="go" disabled={!!busy} onClick={() => run('in')}>{busy === 'in' ? 'Waiting for your passkey' : 'Sign in with passkey'}</button><button className="quiet" disabled={!!busy} onClick={() => run('new')}>Make a new account instead</button></>
       : <><button className="go" disabled={!!busy || !s.chain} onClick={() => run('new')}>{busy === 'new' ? 'Waiting for your passkey' : 'Create with passkey'}</button><button className="quiet" disabled={!!busy} onClick={() => run('in')}>I already have one</button></>}
     {err && <p className="note bad" role="alert">{err}</p>}
-    {!s.chain && <p className="note">Private trading isn't open yet. You can look around the coins.</p>}
+    {!s.chain && <p className="note">Private trading isn't open yet.</p>}
   </div>
 }
 
@@ -521,7 +521,13 @@ const TABS = ['Trade', 'Deposit', 'Withdraw', 'Agent', 'Account'] as const
 let tab: (t: (typeof TABS)[number]) => void = () => {}
 // Loaded only when someone opens the app, so the landing page stays light.
 void store.start()
-export default Terminal
+/** The door. Nothing of the terminal is drawn until someone is signed in, however they got here. Locking brings them back to it. */
+export default function Entry() { return useStore().seed ? <Terminal /> : <Door /> }
+function Door() {
+  return <div className="door"><Seal s={900} className="door-mark" aria-hidden="true" />
+    <a className="brand" href="#home" aria-label="Sorien home"><Seal s={32} /><Wordmark h={17} /></a>
+    <main className="door-card"><Start /></main></div>
+}
 function Terminal() {
   const s = useStore(), [t, setT] = useState<(typeof TABS)[number]>('Trade'), [list, setList] = useState(false), [view, setView] = useState<'terminal' | 'pulse'>('terminal'); tab = setT
   const c = s.coin, mode = useMode(), toast = useAlerts()
@@ -565,6 +571,6 @@ function Terminal() {
 </div>
         <Chart coin={c} /><Positions go={setT} /></> : <p className="note">{s.coinsError || 'Loading coins'}</p>}</section>
       {c && <Market coin={c} />}</>}
-      <section className="side">{!s.seed ? <Start /> : t === 'Trade' ? <>{c && <Trade coin={c} />}<Wallet go={setT} /></> : t === 'Deposit' ? <Deposit /> : t === 'Withdraw' ? <Withdraw /> : t === 'Agent' ? <Agent /> : <Account />}</section>
+      <section className="side">{t === 'Trade' ? <>{c && <Trade coin={c} />}<Wallet go={setT} /></> : t === 'Deposit' ? <Deposit /> : t === 'Withdraw' ? <Withdraw /> : t === 'Agent' ? <Agent /> : <Account />}</section>
     </main></div>
 }
