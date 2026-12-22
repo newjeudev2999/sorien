@@ -11,7 +11,8 @@ const num = (n: number) => (n >= 1e6 ? `${(n / 1e6).toFixed(2)}M` : n >= 1e3 ? `
 const fiat = (n: number) => `$${n.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
 const amt = (b: bigint) => num(Number(formatEther(b)))
 const SUB = '₀₁₂₃₄₅₆₇₈₉'
-const price = (n: number) => { if (!(n > 0)) return '$0'; if (n >= 1) return `$${n.toLocaleString(undefined, { maximumFractionDigits: 2 })}`; if (n >= .01) return `$${n.toFixed(4)}`; const z = Math.floor(-Math.log10(n)), d = Math.round(n * 10 ** (z + 3)).toString().slice(0, 3); return `$0.0${String(z - 1).split('').map(x => SUB[+x]).join('')}${d}` }
+/** Small prices the way traders read them: in $0.0₃306 the small number is how many zeros follow the point, so that is 0.000306. */
+const price = (n: number) => { if (!(n > 0)) return '$0'; if (n >= 1) return `$${n.toLocaleString(undefined, { maximumFractionDigits: 2 })}`; if (n >= .01) return `$${n.toFixed(4)}`; const [m, e] = n.toExponential(2).split('e'), z = -Number(e) - 1; return z < 3 ? `$${n.toFixed(z + 3)}` : `$0.0${String(z).split('').map(x => SUB[+x]).join('')}${m.replace('.', '')}` }
 const short = (a: string) => `${a.slice(0, 6)}…${a.slice(-4)}`
 const toWei = (s: string) => { try { const n = parseEther(s.replace(',', '.')); return n > 0n ? n : 0n } catch { return 0n } }
 const copy = (t: string) => navigator.clipboard?.writeText(t)
