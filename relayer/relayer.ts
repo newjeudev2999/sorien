@@ -62,7 +62,9 @@ export function createRelayer(o: Opts) {
       for (const t of tickets) if (t.state === 'waiting') waiting.set(String(t.ext.amount), (waiting.get(String(t.ext.amount)) ?? 0) + 1)
       const read = (f: any) => pub.readContract({ address: c.vault, abi: vaultAbi, functionName: f })
       const [cap, exposure, feeBps, minRiders, ferries, paused, flowRoom] = await Promise.all(['cap', 'exposure', 'feeBps', 'minRiders', 'ferries', 'paused', 'flowRoom'].map(read))
-      return { relayer: me, fees: await fees(), nextFerry: nextFerry || now() + o.ferryEveryMs, waiting: Object.fromEntries(waiting), cap, exposure, feeBps, minRiders, ferries, paused, flowRoom }
+      // With nobody waiting, a ferry time that has passed means the boat is idle, so the clock shows the next slot and not zero.
+      const t = now(), every = o.ferryEveryMs, due = !nextFerry ? t + every : nextFerry > t || waiting.size ? nextFerry : nextFerry + Math.ceil((t - nextFerry) / every) * every
+      return { relayer: me, fees: await fees(), nextFerry: due, waiting: Object.fromEntries(waiting), cap, exposure, feeBps, minRiders, ferries, paused, flowRoom }
     },
     async 'POST /relay'(b) {
       const { proof, ext } = checkShape(b)
