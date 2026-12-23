@@ -571,7 +571,7 @@ function Terminal() {
     </header>
     {s.syncError && <p className="note bad banner">{s.syncError}</p>}{toast}
     <main ref={mainRef} className={view === 'pulse' ? 'pulsing' : `${list ? 'listing' : ''}${wide ? ' wide' : ''}`}>
-      {view === 'pulse' ? <Pulse open={x => { store.coin = x; store.bump(); setView('terminal'); setT('Trade') }} /> : <>
+      {view === 'pulse' ? <Pulse open={x => { store.coin = x; store.bump(); setView('terminal'); setList(false); setT('Trade'); widen(false) }} /> : <>
       <Coins wide={wide} widen={widen} pick={() => { setList(false); setT('Trade'); if (wide) widen(false) }} />
       {!wide && <div className="center"><section className="mid">{c ? <>
         <div className="head"><button className="coin" onClick={() => setList(!list)}><Pic c={c} /><span><b>{c.symbol}</b><small>{c.name}</small></span><em>Change</em></button>
