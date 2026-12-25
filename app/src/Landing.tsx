@@ -1,4 +1,4 @@
-import { APP_URL } from './site'
+import { APP_URL, TOKEN } from './site'
 import { useEffect, useRef, useState } from 'react'
 import { SEAL, Seal, WORD, Wordmark } from './brand'
 import { INK, PINK, startGlass, type Painter } from './glass'
@@ -17,6 +17,15 @@ function useCap() {
 /** One line of a headline, behind a mask it rises out of. */
 const L = ({ children }: { children: React.ReactNode }) => <span className="ln"><i>{children}</i></span>
 
+/** The one real contract, to copy, and the way to buy it. */
+function Token() {
+  const [ok, set] = useState(false)
+  if (!TOKEN.ca || !TOKEN.pons) return null
+  return <div className="sori"><b>$SORI</b>
+    <button onClick={() => { void navigator.clipboard?.writeText(TOKEN.ca).then(() => { set(true); setTimeout(() => set(false), 1600) }) }} aria-label="Copy the $SORI contract address"><code><span className="wide">{TOKEN.ca}</span><span className="thin">{TOKEN.ca.slice(0, 6)}…{TOKEN.ca.slice(-4)}</span></code><span aria-live="polite">{ok ? 'Copied' : 'Copy'}</span></button>
+    <a href={TOKEN.pons} target="_blank" rel="noreferrer">Buy on Pons</a></div>
+}
+
 /** The hero: the seal, huge and cropped in the corner, and the line. The seal turns a little as the page scrolls away. */
 function Hero() {
   return <section className="hero">
@@ -26,6 +35,7 @@ function Hero() {
         <div><h1><L>Trade behind</L><L>the glass.</L></h1>
           <p className="line">The post-quantum private trading terminal on Robinhood Chain. 0% platform fee.</p></div>
         <div className="cta soon"><p>Coming soon</p><a className="go" href={APP_URL}>Trade alpha</a></div>
+        <Token />
       </div>
       <picture className="win"><source media="(max-width:900px)" srcSet="/terminal-phone.webp" /><img src="/terminal.webp" width="1600" height="960" alt="The Sorien terminal: a coin's chart, the buy panel and a private balance. The coins shown are made up." fetchPriority="high" /></picture>
     </div>

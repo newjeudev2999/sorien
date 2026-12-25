@@ -4,6 +4,7 @@ import { memo, useEffect, useMemo, useRef, useState, type ReactNode } from 'reac
 import { createChart, ColorType, CrosshairMode, LineStyle, LineType, type ISeriesApi } from 'lightweight-charts'
 import { formatEther, isAddress, parseEther, type Hex } from 'viem'
 import { ETH } from './zk/core'
+import { FlexCard, type Flex } from './flex'
 import { SIZES, passkeysWork, same, store, trace, useStore, type Coin, type Holder, type Rules, type Sort, type Trade } from './store'
 
 const usd = (n: number) => (n === 0 ? '$0' : n >= 1e6 ? `$${(n / 1e6).toFixed(2)}M` : n >= 1e3 ? `$${(n / 1e3).toFixed(1)}K` : `$${n.toFixed(n < 1 ? 4 : 2)}`)
@@ -193,7 +194,7 @@ function Chart({ coin }: { coin: Coin }) {
   }, [coin.address, iv, mode, unit, cur])
   useEffect(() => { const f = (e: Event) => setIv((e as CustomEvent<string>).detail); bus.addEventListener('iv', f); return () => bus.removeEventListener('iv', f) }, [])
   // Your average entry as a dotted pink line, worked out on this device only.
-  const entry = s.entry(coin.address), b = s.basis[coin.address.toLowerCase()]
+  const entry = s.entry(coin.address), b = s.basis[coin.address.toLowerCase()], [flex, setFlex] = useState<Flex | null>(null)
   useEffect(() => {
     const ser = sr.current; if (!ser || entry == null) return
     const sup = big(coin.supply) || 1, M = (cur === 'usd' ? coin.quote.usd : 1) * (unit === 'mcap' ? sup : 1)
@@ -210,7 +211,8 @@ function Chart({ coin }: { coin: Coin }) {
       {leg && <p className="ohlc"><span>{unit === 'mcap' ? 'Mcap' : 'Price'} <b>{show(leg.c)}</b></span>{first.current ? <span>This view <b className={leg.c >= first.current ? 'upc' : 'down'}>{leg.c >= first.current ? '+' : ''}{(((leg.c - first.current) / first.current) * 100).toFixed(2)}%</b></span> : null}<span>High <b>{show(leg.h)}</b></span><span>Low <b>{show(leg.l)}</b></span>{leg.v > 0 && <span>Vol <b>{vol(leg.v)}</b></span>}</p>}
       <div className="views"><div className="seg ivs" role="group" aria-label="Show">{(['price', 'mcap'] as Unit[]).map(x => <button key={x} aria-pressed={unit === x} onClick={() => pick({ unit: x })}>{x === 'price' ? 'Price' : 'Mcap'}</button>)}</div>
         <div className="seg ivs" role="group" aria-label="In">{(['usd', 'eth'] as Cur[]).map(x => <button key={x} aria-pressed={cur === x} onClick={() => pick({ cur: x })}>{x === 'usd' ? 'USD' : 'ETH'}</button>)}</div></div>
-      {held > 0 && entry != null && <p className={`pnl money ${pnlH >= 0 ? 'up' : 'down'}`} title="Worked out on this device. Nobody else sees it.">Your P&L <b>{pnlH >= 0 ? '+' : '−'}{cur === 'usd' ? fiat(Math.abs(pnlH) * coin.quote.usd) : `${num(Math.abs(pnlH))} ETH`}</b> <i>{pnlPct >= 0 ? '+' : ''}{pnlPct.toFixed(1)}%</i></p>}
+      {held > 0 && entry != null && <p className={`pnl money ${pnlH >= 0 ? 'up' : 'down'}`} title="Worked out on this device. Nobody else sees it.">Your P&L <b>{pnlH >= 0 ? '+' : '−'}{cur === 'usd' ? fiat(Math.abs(pnlH) * coin.quote.usd) : `${num(Math.abs(pnlH))} ETH`}</b> <i>{pnlPct >= 0 ? '+' : ''}{pnlPct.toFixed(1)}%</i><button className="flexit" onClick={() => setFlex({ symbol: coin.symbol, pct: pnlPct })}>Flex</button></p>}
+      {flex && <FlexCard flex={flex} close={() => setFlex(null)} />}
       <a className="credit" href="https://www.tradingview.com/" target="_blank" rel="noreferrer">Chart by TradingView</a>
     </div>
     <div className="plot-wrap"><Wordmark className="mark" aria-hidden="true" /><div className="plot" ref={box} /></div>{msg && <p className="note over">{msg}</p>}
@@ -413,19 +415,23 @@ function Market({ coin }: { coin: Coin }) {
 }
 
 function Positions({ go }: { go: (t: (typeof TABS)[number]) => void }) {
-  const s = useStore(), [tabv, setTab] = useState<'pos' | 'act'>('pos')
+  const s = useStore(), [tabv, setTab] = useState<'pos' | 'act'>('pos'), [flex, setFlex] = useState<Flex | null>(null)
+  const gain = (c: Coin) => { const e = s.entry(c.address); return e ? (+c.price / e - 1) * 100 : null }
+  const sold = s.seed ? Object.entries(s.basis).filter(([, b]) => b.qty === 0n && (b.out ?? 0n) > 0n && b.symbol).slice(-3).map(([k, b]) => ({ k, symbol: b.symbol!, pct: (Number(b.realized) / Number(b.out)) * 100 })) : []
   const rows = useMemo(() => { const m = new Map<string, bigint>(); for (const x of s.notes) m.set(x.token.toLowerCase(), (m.get(x.token.toLowerCase()) ?? 0n) + x.amount); return [...m].filter(([t]) => t !== ETH.toLowerCase()) }, [s.notes, s.v])
   const acts = [...s.tickets.map(x => ({ at: 0, text: `${x.size} ETH to ${short(x.to)}`, tag: x.state === 'waiting' ? 'On the ferry' : 'Withdrawn' })), ...s.log.slice(0, 12).map(l => ({ at: l.at, text: l.text, tag: new Date(l.at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) }))]
   return <div className="positions">
     <div className="tabs" role="tablist"><button role="tab" aria-selected={tabv === 'pos'} onClick={() => setTab('pos')}>Positions{rows.length ? <i>{rows.length}</i> : null}</button><button role="tab" aria-selected={tabv === 'act'} onClick={() => setTab('act')}>Activity{acts.length ? <i>{acts.length}</i> : null}</button><span className="only">Only you can see this</span></div>
     {tabv === 'pos' ? rows.length ? <table><thead><tr><th>Coin</th><th>Amount</th><th>Value</th><th>24h</th><th /></tr></thead><tbody>{rows.map(([t, b]) => { const c = s.coins.find(c => same(c.address, t)); return <tr key={t}>
         <td><span className="who">{c ? <Pic c={c} /> : <span className="pic">?</span>}<b>{c?.symbol ?? short(t)}</b></span></td><td className="money">{amt(b)}</td><td className="money">{c ? usd(Number(formatEther(b)) * c.priceUsd) : '…'}</td><td>{c && <Chg v={c.change24hPct} />}</td>
-        <td><button className="mini" onClick={() => { if (c) { store.coin = c; store.bump(); go('Trade') } }}>Trade</button></td></tr> })}</tbody></table>
+        <td><button className="mini" onClick={() => { if (c) { store.coin = c; store.bump(); go('Trade') } }}>Trade</button>{c && gain(c) != null && <button className="mini" onClick={() => setFlex({ symbol: c.symbol, pct: gain(c)! })}>Flex</button>}</td></tr> })}</tbody></table>
       : s.seed && s.balance(ETH) === 0n ? <div className="first">
           <ol><li><b>Deposit</b><span>Send {SIZES[0]} ETH to an address that's used once.</span></li><li><b>Trade</b><span>Buy any coin from inside the vault.</span></li><li><b>Leave</b><span>Withdraw alone, or together on the ferry.</span></li></ol>
           <button className="go" onClick={() => tab('Deposit')}>Deposit {SIZES[0]} ETH</button></div>
       : <p className="empty">{s.seed ? 'No coins yet. What you buy shows up here, and only here.' : 'Sign in to see your positions.'}</p>
       : acts.length ? <ul className="acts">{acts.map((x, k) => <li key={k}><span>{x.text}</span><small>{x.tag}</small></li>)}</ul> : <p className="empty">Nothing yet. Trades, withdrawals and agent moves show up here.</p>}
+    {tabv === 'pos' && sold.length > 0 && <ul className="acts">{sold.map(x => <li key={x.k}><span>Sold all {x.symbol}, {x.pct >= 0 ? 'up' : 'down'} {Math.abs(x.pct).toFixed(1)}%</span><button className="mini" onClick={() => setFlex({ symbol: x.symbol, pct: x.pct })}>Flex</button></li>)}</ul>}
+    {flex && <FlexCard flex={flex} close={() => setFlex(null)} />}
   </div>
 }
 

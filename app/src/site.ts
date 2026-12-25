@@ -4,5 +4,7 @@ export const ALPHA = h.startsWith('alpha.'), MAIN = h === 'sorien.xyz' || h === 
 /** Where the "Trade alpha" buttons lead. Anywhere else, such as a local copy, both halves live on one address. */
 export const APP_URL = MAIN ? 'https://alpha.sorien.xyz/' : '#app'
 export const HOME_URL = ALPHA ? 'https://sorien.xyz/' : '#home'
+/** The $SORI contract and its page on Pons. The landing page shows nothing about the token until both are filled in. */
+export const TOKEN = { ca: '', pons: '' }
 /** Passkeys belong to the parent domain, so one account opens on both addresses and still opens when the terminal moves. */
 export const RP_ID = h === 'sorien.xyz' || h.endsWith('.sorien.xyz') ? 'sorien.xyz' : h

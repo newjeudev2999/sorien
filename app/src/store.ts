@@ -14,8 +14,8 @@ export type Candle = { t: number; open: string; high: string; low: string; close
 type Config = { chainId: number; rpc: string; api?: string; sizes?: string[]; manager?: Hex; launchHook?: Hex; relayer: string | null; contracts: Contracts | null }
 export type Info = { relayer: Hex; fees: { trade: bigint; enter: bigint; ride: bigint }; nextFerry: number; waiting: Record<string, number>; cap: bigint; exposure: bigint; feeBps: bigint; minRiders: bigint; ferries: bigint; paused: boolean; flowRoom?: bigint }
 export type Ticket = { id: string; size: string; to: Hex; nullifiers: string[]; state: 'waiting' | 'left' | 'gone' }
-/** What a coin cost you, kept only on this device. cost and qty are in wei; realized is ETH made or lost on sells. */
-export type Basis = { cost: bigint; qty: bigint; realized: bigint }
+/** What a coin cost you, kept only on this device. cost and qty are in wei; realized is ETH made or lost on sells, and out is what the sold part had cost. */
+export type Basis = { cost: bigint; qty: bigint; realized: bigint; out?: bigint; symbol?: string }
 export type Rules = { coin: Hex; symbol: string; dip: number; spend: string; times: number; profit: number; stop: number; ref: number; bought: number; entries: number[]; on: boolean }
 export type Sort = 'trending' | 'volume' | 'new' | 'gainers' | 'losers' | 'mcap'
 /** The deposit and withdrawal sizes the vault accepts, in ETH. The site's config can replace them. */
@@ -26,7 +26,7 @@ const swapEvent = parseAbiItem('event Swap(bytes32 indexed id, address indexed s
 const poolId = (token: Hex, hook: Hex) => keccak256(encodeAbiParameters([{ type: 'address' }, { type: 'address' }, { type: 'uint24' }, { type: 'int24' }, { type: 'address' }], ['0x0000000000000000000000000000000000000000', token, 0, 200, hook]))
 
 const json = (x: unknown) => JSON.stringify(x, (_, v) => (typeof v === 'bigint' ? `${v}n` : v))
-const unjson = (s: string) => JSON.parse(s, (_, v) => (typeof v === 'string' && /^\d{1,80}n$/.test(v) ? BigInt(v.slice(0, -1)) : v))
+const unjson = (s: string) => JSON.parse(s, (_, v) => (typeof v === 'string' && /^-?\d{1,80}n$/.test(v) ? BigInt(v.slice(0, -1)) : v))
 const session = {
   get(): Hex | null { try { const v = sessionStorage.getItem('sorien.session'); return v && /^0x[0-9a-f]{64}$/i.test(v) ? (v as Hex) : null } catch { return null } },
   set(v: Hex | null) { try { v ? sessionStorage.setItem('sorien.session', v) : sessionStorage.removeItem('sorien.session') } catch { /* private mode */ } },
@@ -291,7 +291,7 @@ class Store {
   private record(k: string, dCoin: bigint, dEth: bigint) {
     const b = this.basis[k] ?? { cost: 0n, qty: 0n, realized: 0n }
     if (dCoin > 0n) { b.cost += dEth < 0n ? -dEth : 0n; b.qty += dCoin }
-    else if (dCoin < 0n && b.qty > 0n) { const sold = -dCoin > b.qty ? b.qty : -dCoin, part = (b.cost * sold) / b.qty; b.cost -= part; b.qty -= sold; b.realized += (dEth > 0n ? dEth : 0n) - part }
+    else if (dCoin < 0n && b.qty > 0n) { if (b.out == null) { b.out = 0n; b.realized = 0n } /* older records kept no cost for what was sold */ const sold = -dCoin > b.qty ? b.qty : -dCoin, part = (b.cost * sold) / b.qty; b.cost -= part; b.qty -= sold; b.out += part; b.symbol = this.coins.find(c => c.address.toLowerCase() === k)?.symbol ?? b.symbol; b.realized += (dEth > 0n ? dEth : 0n) - part }
     else return
     if (b.qty === 0n) b.cost = 0n
     this.basis = { ...this.basis, [k]: b }; disk.set('basis', this.basis); this.bump()
