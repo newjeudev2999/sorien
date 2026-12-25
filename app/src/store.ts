@@ -1,4 +1,5 @@
-import { RP_ID } from './site'
+import { RP_ID, TOKEN } from './site'
+import { FAKE, isFake, isOurs, worse } from './guard'
 import { useSyncExternalStore } from 'react'
 import { createPublicClient, createWalletClient, defineChain, formatEther, http, encodeAbiParameters, isAddress, keccak256, parseAbiItem, concat, toHex, type Hex, type PublicClient } from 'viem'
 import { createMarket } from './market'
@@ -52,6 +53,10 @@ export const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase(
 class Store {
   cfg!: Config; pub!: PublicClient; chain: Chain | null = null
   coins: Coin[] = []; coin: Coin | null = null; coinsError = ''
+  /** Our own coin, kept at the top of the list. */
+  ours: Coin | null = null
+  /** The coin a shared link asked for. It is taken out of the address bar once read, so it does not follow you around. */
+  linked = (() => { try { const u = new URL(location.href), a = u.searchParams.get('coin'); if (!a) return null; u.searchParams.delete('coin'); history.replaceState(history.state, '', u); return isAddress(a, { strict: false }) ? (a as Hex) : null } catch { return null } })()
   info: Info | null = null
   // The account key lives only in this tab's memory and session. A passkey brings it back.
   seed: Hex | null = session.get()
@@ -71,7 +76,9 @@ class Store {
     const chain = defineChain({ id: this.cfg.chainId, name: 'Robinhood Chain', nativeCurrency: { name: 'ETH', symbol: 'ETH', decimals: 18 }, rpcUrls: { default: { http: [this.cfg.rpc] } } })
     this.pub = createPublicClient({ chain, transport: http(this.cfg.rpc) }) as PublicClient
     if (this.cfg.contracts) this.chain = new Chain(this.pub, this.cfg.contracts, this.cfg.chainId)
-    this.bump(); void this.loadCoins(); void this.refresh()
+    this.bump(); void this.loadCoins(); void this.refresh(); void this.loadOurs()
+    if (this.linked) void this.byAddress([this.linked]).then(([c]) => { if (c) { this.coin = c; this.bump() } })
+    setInterval(() => { if (!document.hidden) void this.loadOurs() }, 15_000)
     setInterval(() => { if (!document.hidden) void this.loadCoins() }, 20_000); setInterval(() => void this.refresh(), 8_000); setInterval(() => void this.agent(), 12_000)
   }
   private direct?: ReturnType<typeof createMarket>
@@ -104,6 +111,7 @@ class Store {
     } catch { this.coinsError = 'Prices are not loading. Retrying.' }
     this.bump(); return this.coins
   }
+  private async loadOurs() { if (!TOKEN.ca) return; const [c] = await this.byAddress([TOKEN.ca]); if (c) { this.ours = c; if (this.coin && isOurs(this.coin)) this.coin = c; this.bump() } }
   private paging = false
   async loadMore() {
     if (this.paging || !this.more) return; this.paging = true
@@ -283,7 +291,14 @@ class Store {
       await this.submit(signer, coin, { kind: 'swap', amount: part, tokenOut: ETH, minOut: await min(part), deadline: deadline(), maxFeeBps }, '/relay', say); await this.settle(); left -= part
     }
   }
+  /** One tap, so it checks for you: never a coin faking our name, and never a price far above the market. */
+  quick = async (coin: Coin, amount: bigint) => {
+    const out = await this.quote(coin.address, true, amount), w = worse(true, amount, out, +coin.price)
+    if (w != null && w > .15) throw new Error(`That would cost you about ${Math.round((1 / (1 - w) - 1) * 100)}% more than the market price, so it was stopped. Open the coin and buy less.`)
+    return this.trade(coin, true, amount, 5)
+  }
   trade = (coin: Coin, buy: boolean, amount: bigint, slip: number) => this.run(async say => {
+    if (buy && isFake(coin)) throw new Error(FAKE)
     const k = coin.address.toLowerCase(), c0 = this.balance(coin.address), h0 = this.balance(ETH)
     try { await this.swap(this.accounts()!.main.owner, coin.address, buy, amount, slip, say) } finally { this.record(k, this.balance(coin.address) - c0, this.balance(ETH) - h0) }
   })
