@@ -7,6 +7,7 @@ import { ETH } from './zk/core'
 import { FlexCard, type Flex } from './flex'
 import { FAKE, isFake, isOurs, worse } from './guard'
 import { APP_URL } from './site'
+import type { Quiet } from './quiet'
 import { SIZES, passkeysWork, same, store, trace, useStore, type Coin, type Holder, type Rules, type Sort, type Trade } from './store'
 
 const usd = (n: number) => (n === 0 ? '$0' : n >= 1e6 ? `$${(n / 1e6).toFixed(2)}M` : n >= 1e3 ? `$${(n / 1e3).toFixed(1)}K` : `$${n.toFixed(n < 1 ? 4 : 2)}`)
@@ -307,30 +308,53 @@ function Pulse({ open }: { open: (c: Coin) => void }) {
   </section>
 }
 
+const SPANS: [number, string][] = [[15, '15 min'], [60, '1 hour'], [240, '4 hours']]
+const clock = (ms: number) => { const s = Math.max(0, Math.ceil(ms / 1000)), h = Math.floor(s / 3600), m = Math.floor(s / 60) % 60; return h ? `${h}h ${m}m` : `${m}:${String(s % 60).padStart(2, '0')}` }
+/** The order at work: one bar per piece, as tall as the piece is big. */
+function QuietCard({ q }: { q: Quiet }) {
+  const s = useStore(), [now, setNow] = useState(Date.now()), on = q.state === 'on', max = q.pieces.reduce((a, b) => (a > b ? a : b), 1n), total = q.pieces.reduce((a, b) => a + b, 0n) + (q.buy ? 0n : q.spent - q.pieces.slice(0, q.done).reduce((a, b) => a + b, 0n))
+  useEffect(() => { const t = setInterval(() => setNow(Date.now()), 1000); return () => clearInterval(t) }, [])
+  useEffect(() => { if (!on) return; const f = (e: BeforeUnloadEvent) => { e.preventDefault() }; window.addEventListener('beforeunload', f); return () => window.removeEventListener('beforeunload', f) }, [on])
+  const verb = q.buy ? 'buy' : 'sell', unit = (b: bigint, coin: boolean) => `${amt(b)} ${coin ? q.symbol : 'ETH'}`
+  return <section className={`quietly ${q.state}`} aria-label="Quiet order">
+    <header><b>{q.state === 'done' ? `Quietly ${q.buy ? 'bought' : 'sold'} ${q.symbol}` : `Quietly ${q.buy ? 'buying' : 'selling'} ${q.symbol}`}</b><span>{q.done} of {q.pieces.length}</span></header>
+    <div className="bars" aria-hidden="true">{q.pieces.map((p, i) => <i key={i} className={i < q.done ? 'in' : i === q.done && on ? (q.flight ? 'now fly' : 'now') : ''} style={{ height: `${18 + 82 * Number((p * 1000n) / max) / 1000}%` }} />)}</div>
+    <dl><div><dt>{q.buy ? 'Paid so far' : 'Sold so far'}</dt><dd className="money">{amt(q.spent)} of {unit(total, !q.buy)}</dd></div><div><dt>You got</dt><dd className="money">{unit(q.got, q.buy)}</dd></div></dl>
+    <p role="status">{q.flight ? (s.step ? `Working on ${verb} ${q.done + 1}. ${s.step}.` : q.note ? `${q.note} It tries again in a few minutes.` : `Checking on ${verb} ${q.done + 1}`) : q.note ? q.note : q.state === 'done' ? 'All of it went through.' : on ? (q.next - now > 0 ? `Next ${verb} in ${clock(q.next - now)}` : `Next ${verb} is starting`) : 'Paused. Nothing more will trade until you carry on.'}</p>
+    {q.state === 'done' ? <div className="two"><button onClick={store.dropQuiet}>Clear</button></div> : <><div className="two"><button onClick={on ? store.pauseQuiet : store.resumeQuiet}>{on ? 'Pause' : 'Carry on'}</button><button onClick={store.dropQuiet}>Stop here</button></div>{on && <p className="keep">Keep this tab open. If it closes, the order stops where it is and the rest stays in your balance.</p>}</>}
+  </section>
+}
+
 function Trade({ coin }: { coin: Coin }) {
   const s = useStore(), [buy, setBuy] = useState(true), [v, setV] = useState(''), [slip, setSlip] = useState(5), [out, setOut] = useState<bigint | null>(null), [qe, setQe] = useState(''), a = useAction()
-  const eth = s.balance(ETH), held = s.balance(coin.address), raw = toWei(v), wei = buy ? raw : raw > held ? held : raw
+  const [soft, setSoft] = useState(false), [n, setN] = useState(8), [mins, setMins] = useState(60), [cap, setCap] = useState(.25), running = s.myQuiet && s.myQuiet.state !== 'done'
+  const eth = s.balance(ETH), held = s.balance(coin.address), raw = toWei(v), wei = buy ? raw : raw > held ? held : raw, parts = soft ? BigInt(n) : 1n, each = wei / parts
   const [presets, setPresets] = useState(presetsPref.get), [editing, setEditing] = useState(false)
   // Sell initials: enough coins, at today's price, to get back what you paid. Null when that is all of it, or more.
   const bs = s.basis[coin.address.toLowerCase()], px = +coin.price, initials = bs && bs.qty > 0n && px > 0 ? (() => { const n = BigInt(Math.ceil(Number(bs.cost) / px)); return n > 0n && n < held ? n : null })() : null
   useEffect(() => { setV(''); a.clear() }, [coin.address, buy])
   const inp = useRef<HTMLInputElement>(null)
   useEffect(() => { const f = (e: Event) => { setBuy((e as CustomEvent<boolean>).detail); setTimeout(() => inp.current?.focus(), 0) }; bus.addEventListener('side', f); return () => bus.removeEventListener('side', f) }, [])
-  useEffect(() => { setOut(null); setQe(''); if (!wei || !s.chain) return; let live = true; const t = setTimeout(() => store.quote(coin.address, buy, wei).then(q => live && setOut(q)).catch(() => live && setQe('This trade could not be priced')), 250); return () => { live = false; clearTimeout(t) } }, [v, buy, coin.address, s.info?.exposure])
-  const fees = s.info ? (buy ? s.fee(wei) : 0n) + s.info.fees.trade : 0n
-  const fake = buy && isFake(coin), bad = out && wei ? worse(buy, wei, out, +coin.price) : null
-  const short_ = buy ? wei + (s.info?.fees.trade ?? 0n) > eth : wei > held || wei === 0n
+  useEffect(() => { setOut(null); setQe(''); if (!each || !s.chain) return; let live = true; const t = setTimeout(() => store.quote(coin.address, buy, each).then(q => live && setOut(q)).catch(() => live && setQe('This trade could not be priced')), 250); return () => { live = false; clearTimeout(t) } }, [v, buy, coin.address, s.info?.exposure, parts])
+  const fees = s.info ? (buy ? s.fee(wei) : 0n) + s.info.fees.trade * parts : 0n
+  const fake = buy && isFake(coin), bad = out && wei ? worse(buy, each, out, +coin.price) : null
+  const short_ = buy ? wei + (s.info?.fees.trade ?? 0n) * parts > eth : wei > held || wei === 0n
   return <div className={buy ? 'trade card' : 'trade card selling'}>
     <div className="seg big" role="group" aria-label="Side"><button aria-pressed={buy} onClick={() => setBuy(true)}>Buy</button><button aria-pressed={!buy} onClick={() => setBuy(false)}>Sell</button></div>
     <label className="field"><span>{buy ? 'You pay' : 'You sell'}</span><span className="in"><input ref={inp} inputMode="decimal" placeholder="0" value={v} onChange={e => setV(e.target.value)} /><b>{buy ? 'ETH' : coin.symbol}</b></span></label>
     <div className="chips">{buy ? (editing ? presets.map((x, i) => <input key={i} className="preset" inputMode="decimal" aria-label={`Preset ${i + 1}`} value={x} onChange={e => { const n = [...presets]; n[i] = e.target.value; setPresets(n) }} />) : presets.map((x, i) => <button key={i} onClick={() => setV(x)}>{x}</button>))
       : [25, 50, 100].map(p => <button key={p} disabled={!held} onClick={() => setV(formatEther((held * BigInt(p)) / 100n))}>{p}%</button>).concat(<button key="init" disabled={!initials} title="Sell just enough to get back what you put in. The rest rides." onClick={() => initials && setV(formatEther(initials))}>Initials</button>)}</div>
     {buy && <button className="quiet edit" onClick={() => { if (editing) { const n = presets.map(x => (toWei(x) > 0n ? x.trim() : '')).map((x, i) => x || presetsPref.get()[i]); setPresets(n); presetsPref.set(n) } setEditing(!editing) }}>{editing ? 'Save amounts' : 'Edit amounts'}</button>}
-    <dl><div><dt>You get about</dt><dd className="money">{qe || (out == null ? (wei ? '…' : '0') : `${amt(out)} ${buy ? coin.symbol : 'ETH'}`)}</dd></div><div><dt>{buy && (s.info?.feeBps ?? 0n) > 0n ? 'Fees, including network' : buy ? 'Network fee' : 'Network fee, already taken off'}</dt><dd>{num(Number(formatEther(fees)))} ETH</dd></div>
-      {bad != null && <div><dt>{buy ? 'Over' : 'Under'} market price, fees included</dt><dd className={bad > .1 ? 'warn' : ''}>{((buy ? 1 / (1 - bad) - 1 : bad) * 100).toFixed(1)}%</dd></div>}
-      <div><dt>Slippage</dt><dd className="seg">{[2, 5, 15].map(x => <button key={x} aria-pressed={x === slip} onClick={() => setSlip(x)}>{x}%</button>)}</dd></div></dl>
+    <div className="pace"><div className="seg" role="group" aria-label="How to trade"><button aria-pressed={!soft} onClick={() => setSoft(false)}>Right now</button><button aria-pressed={soft} onClick={() => setSoft(true)}>Quietly</button></div>
+      {soft && <div className="paces"><p>Sorien cuts it into uneven pieces and {buy ? 'buys' : 'sells'} them at random times.</p>
+        <div><span>Spread over</span><span className="seg">{SPANS.map(([m, l]) => <button key={m} aria-pressed={m === mins} onClick={() => setMins(m)}>{l}</button>)}</span></div>
+        <div><span>Pieces</span><span className="seg">{[4, 8, 16].map(x => <button key={x} aria-pressed={x === n} onClick={() => setN(x)}>{x}</button>)}</span></div>
+        <div><span>Wait if it {buy ? 'runs up' : 'falls'}</span><span className="seg">{[.1, .25, .5].map(x => <button key={x} aria-pressed={x === cap} onClick={() => setCap(x)}>{x * 100}%</button>)}</span></div></div>}</div>
+    <dl><div><dt>{soft ? 'You get about, at today’s price' : 'You get about'}</dt><dd className="money">{qe || (out == null ? (wei ? '…' : '0') : `${amt(out * parts)} ${buy ? coin.symbol : 'ETH'}`)}</dd></div><div><dt>{soft ? `Network fees, ${n} trades` : buy && (s.info?.feeBps ?? 0n) > 0n ? 'Fees, including network' : buy ? 'Network fee' : 'Network fee, already taken off'}</dt><dd>{num(Number(formatEther(fees)))} ETH</dd></div>
+      {bad != null && <div><dt>{buy ? 'Over' : 'Under'} market price{soft ? ' per piece' : ''}, fees included</dt><dd className={bad > .1 ? 'warn' : ''}>{((buy ? 1 / (1 - bad) - 1 : bad) * 100).toFixed(1)}%</dd></div>}
+      {!soft && <div><dt>Slippage</dt><dd className="seg">{[2, 5, 15].map(x => <button key={x} aria-pressed={x === slip} onClick={() => setSlip(x)}>{x}%</button>)}</dd></div>}</dl>
     {fake ? <p className="note bad" role="alert">{FAKE}</p> : bad != null && bad > .1 && <p className="note bad" role="alert">You’d {buy ? 'pay' : 'lose'} about {Math.round((buy ? 1 / (1 - bad) - 1 : bad) * 100)}% {buy ? 'over' : 'against'} the market price. This pool is thin, so try a smaller amount.</p>}
-    <button className="go" disabled={!!s.step || !wei || short_ || !out || fake || s.info?.paused} onClick={() => a.go(() => store.trade(coin, buy, wei, slip), buy ? `Bought ${coin.symbol}. It is in your shielded balance.` : `Sold ${coin.symbol}. The ETH is in your shielded balance.`)}>{s.step || (wei && short_ ? (buy ? 'Not enough ETH' : `No ${coin.symbol} to sell`) : `${buy ? 'Buy' : 'Sell'} ${coin.symbol}`)}</button>
+    {soft ? <button className="go" disabled={!wei || short_ || !out || fake || !!running || s.info?.paused} onClick={() => a.go(() => store.startQuiet(coin, buy, wei, n, mins, cap).then(() => setV('')), 'It has started. Keep this tab open.')}>{running ? 'A quiet order is running' : wei && short_ ? (buy ? 'Not enough ETH' : `No ${coin.symbol} to sell`) : `${buy ? 'Buy' : 'Sell'} ${coin.symbol} quietly`}</button> : <button className="go" disabled={!!s.step || !wei || short_ || !out || fake || s.info?.paused} onClick={() => a.go(() => store.trade(coin, buy, wei, slip), buy ? `Bought ${coin.symbol}. It is in your shielded balance.` : `Sold ${coin.symbol}. The ETH is in your shielded balance.`)}>{s.step || (wei && short_ ? (buy ? 'Not enough ETH' : `No ${coin.symbol} to sell`) : `${buy ? 'Buy' : 'Sell'} ${coin.symbol}`)}</button>}
     {a.say}
   </div>
 }
@@ -619,6 +643,6 @@ function Terminal() {
 </div>
         <Chart coin={c} /><Positions go={setT} /></> : <p className="note">{s.coinsError || 'Loading coins'}</p>}</section>
       {c && <Market coin={c} />}</div>}</>}
-      <section className="side">{t === 'Trade' ? <>{c && <Trade coin={c} />}<Wallet go={setT} /></> : t === 'Deposit' ? <Deposit /> : t === 'Withdraw' ? <Withdraw /> : t === 'Agent' ? <Agent /> : <Account />}</section>
+      <section className="side">{t === 'Trade' ? <>{s.myQuiet && <QuietCard q={s.myQuiet} />}{c && <Trade coin={c} />}<Wallet go={setT} /></> : t === 'Deposit' ? <Deposit /> : t === 'Withdraw' ? <Withdraw /> : t === 'Agent' ? <Agent /> : <Account />}</section>
     </main></div>
 }

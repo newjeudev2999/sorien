@@ -39,6 +39,10 @@ const DOCS: [id: string, title: string, body: (c?: Contracts) => React.ReactNode
   ['account', 'Your account', () => <>
     <p>Your account is a passkey. There's no email, no seed phrase and no wallet to connect. If the passkey syncs through iCloud Keychain or Google Password Manager, any of your devices opens the account.</p>
     <p>If the passkey itself is gone, so is the balance. Nobody can reset it, because nobody else ever has it.</p></>],
+  ['quiet', 'Quiet orders', () => <>
+    <p>A big trade moves the price and stands out. Pick Quietly and Sorien cuts yours into 4, 8 or 16 uneven pieces, then trades them at random times over the stretch you choose. If the price goes too far against you, it waits.</p>
+    <p>Every piece is still a public trade in the pool. People can see the vault trading a coin, they just don't see one big order or whose it is. Each piece pays its own network fee.</p>
+    <p>It runs in your browser, so the tab has to stay open. If it closes, the order stops there and the rest of your money is still in your balance.</p></>],
   ['agent', 'The agent', () => <>
     <p>You can move some ETH into a pocket and let an auto-trader work it. Its key can buy and sell. The proof itself stops it from withdrawing or sending your money anywhere.</p>
     <p>It isn't an AI yet. Today it follows rules you set, like buying a dip, and it runs while the tab is open.</p></>],
