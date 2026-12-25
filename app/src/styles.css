@@ -621,3 +621,4 @@ html:has(.landing){scroll-behavior:smooth}
 .sori .thin{display:none}
 @media(max-width:900px){.sori button{gap:.55rem;padding:0 .85rem}.sori code{font-size:.84rem}.sori a{padding:0 1rem}.sori .wide{display:none}.sori .thin{display:inline}.sori button{justify-content:space-between}.sori{flex-wrap:wrap;width:100%}.sori>b{width:100%}.sori button{flex:1 1 10rem}}
 @media(prefers-reduced-motion:reduce){.sori{animation:none}}
+@media(max-width:430px){.sori button{flex:1 1 100%}.sori a{flex:1 1 100%;justify-content:center}}
