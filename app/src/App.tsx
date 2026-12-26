@@ -379,6 +379,7 @@ function Trade({ coin }: { coin: Coin }) {
   const fake = buy && isFake(coin), bad = out && wei ? worse(buy, each, out, +coin.price) : null
   const short_ = buy ? wei + (s.info?.fees.trade ?? 0n) * parts > eth : wei > held || wei === 0n
   return <div className={buy ? 'trade card' : 'trade card selling'}>
+    {s.bags.length > 1 && <div className="from" role="group" aria-label="Trade from">{s.bags.map(b => <button key={b.n} aria-pressed={b.n === s.bag} onClick={() => store.useBag(b.n)}><i data-n={b.n % 5} aria-hidden="true" />{b.name}</button>)}</div>}
     <div className="seg big" role="group" aria-label="Side"><button aria-pressed={buy} onClick={() => setBuy(true)}>Buy</button><button aria-pressed={!buy} onClick={() => setBuy(false)}>Sell</button></div>
     {!plan && <>
     <label className="field"><span>{buy ? 'You pay' : 'You sell'}</span><span className="in"><input ref={inp} inputMode="decimal" placeholder="0" value={v} onChange={e => setV(e.target.value)} /><b>{buy ? 'ETH' : coin.symbol}</b></span></label>
@@ -549,7 +550,7 @@ function Deposit() {
     {room < w ? <p className="note bad">The vault has no room for this size right now. It opens up as people withdraw.</p> : !box ? <p className="note">Making your address</p> : <>
       <p>Send <b>{Number(formatEther(need)).toFixed(6)} ETH</b> on Robinhood Chain to this address. The small extra covers gas.</p>
       <p className="addr">{box.address}</p><Copy text={box.address}>Copy address</Copy>
-      <p className="note">This address is used once, for this deposit. People can see which wallet paid it, so don't send from a wallet you want kept apart.</p>
+      <p className="note">This address is used once, for this deposit. People can see which wallet paid it, so don't send from a wallet you want kept apart.{s.bags.length > 1 ? ' Paying into two of your accounts from the same wallet ties them together. Pay into one, then use Move ETH.' : ''}</p>
       {box.balance >= w + fee ? <><p className="good note">{amt(box.balance)} ETH arrived.</p><label className="field"><span>Transaction hash, if asked for it</span><span className="in"><input value={tx} onChange={e => setTx(e.target.value.trim())} placeholder="0x…" /></span></label><button className="go" disabled={!!s.step} onClick={() => a.go(() => store.enter(box.i, w, tx || undefined), 'It is in your shielded balance.')}>{s.step || `Bring ${size} ETH in`}</button></> : <p className="note">Waiting for your ETH. This updates by itself.</p>}
       {a.say}
       {box.balance > 0n && <details><summary>Take it back instead</summary><label className="field"><span>Send it to</span><span className="in"><input value={back} onChange={e => setBack(e.target.value.trim())} placeholder="0x…" /></span></label><button disabled={!!s.step || !isAddress(back)} onClick={() => a.go(() => store.refund(box.i, back as Hex), 'Sent back.')}>Take back {amt(box.balance)} ETH</button></details>}</>}
@@ -587,10 +588,44 @@ function Agent() {
   </div>
 }
 
+/** Which of your accounts is open. Every one hangs off the same passkey, and only this device knows they belong together. */
+function Switcher({ go }: { go: (t: (typeof TABS)[number]) => void }) {
+  const s = useStore(), [open, setOpen] = useState(false), [name, setName] = useState<string | null>(null), a = useAction(), box = useRef<HTMLDivElement>(null)
+  const k = s.coins.find(c => c.quote?.usd)?.quote.usd ?? 0, show = (e: number) => (k ? fiat(e * k) : `${num(e)} ETH`), total = s.bags.reduce((t, b) => t + s.worth(b.n), 0)
+  useEffect(() => {
+    if (!open) return; setName(null); a.clear()
+    const f = (e: Event) => { if (e instanceof KeyboardEvent ? e.key === 'Escape' : !box.current?.contains(e.target as Node)) { e.stopPropagation(); setOpen(false) } }
+    addEventListener('pointerdown', f); addEventListener('keydown', f, true); return () => { removeEventListener('pointerdown', f); removeEventListener('keydown', f, true) }
+  }, [open])
+  const add = () => { void a.go(async () => { store.addBag(name ?? ''); setOpen(false) }, '') }
+  return <div className="bags" ref={box}>
+    <button className="bagnow" aria-expanded={open} aria-haspopup="true" aria-label={`Account: ${s.bagName(s.bag)}. Switch account`} onClick={() => setOpen(!open)}><i data-n={s.bag % 5} aria-hidden="true" /><b>{s.bagName(s.bag)}</b><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6" /></svg></button>
+    {open && <div className="baglist" role="group" aria-label="Your accounts">
+      <ul>{s.bags.map(b => { const r = s.running(b.n), on = [r.plans > 0 && (r.plans > 1 ? `${r.plans} exit plans on` : 'Exit plan on'), r.quiet && 'Quiet order on', r.agent && 'Agent on'].filter(Boolean).join(', '); return <li key={b.n}><button aria-current={b.n === s.bag || undefined} onClick={() => { store.useBag(b.n); setOpen(false) }}><i data-n={b.n % 5} aria-hidden="true" /><span><b>{b.name}</b>{on && <small>{on}</small>}</span><em className="money">{s.synced ? show(s.worth(b.n)) : '…'}</em></button></li> })}</ul>
+      {s.bags.length > 1 && <p className="bagsum"><span>All accounts</span><span className="money">{s.synced ? show(total) : '…'}</span></p>}
+      {name === null ? <div className="bagdo"><button onClick={() => setName('')}>New account</button><button onClick={() => { setOpen(false); go('Account') }}>{s.bags.length > 1 ? 'Move ETH' : 'Manage'}</button></div>
+        : <form className="bagnew" onSubmit={e => { e.preventDefault(); add() }}><input autoFocus maxLength={20} value={name} onChange={e => setName(e.target.value)} placeholder="Name it, like Long term" aria-label="Account name" /><button type="submit">Add</button></form>}{a.say}
+    </div>}
+  </div>
+}
+/** Names, moving ETH between your own accounts, and taking an empty one off the list. */
+function Bags() {
+  const s = useStore(), a = useAction(), others = s.bags.filter(b => b.n !== s.bag), [to, setTo] = useState(others[0]?.n ?? 0), [v, setV] = useState('0.05'), w = toWei(v), [name, setName] = useState(s.bagName(s.bag)), dest = others.some(b => b.n === to) ? to : others[0]?.n
+  const fee = s.info?.fees.trade ?? 0n, most = s.balance(ETH) - fee, short_ = w > most
+  return <><h3>This account</h3>
+    <form className="field" onSubmit={e => { e.preventDefault(); store.nameBag(s.bag, name) }}><span>Name, only on this device</span><span className="in"><input maxLength={20} value={name} aria-label="Account name" onChange={e => setName(e.target.value)} /><button type="submit" className="save" disabled={name.trim() === s.bagName(s.bag)}>Save</button></span></form>
+    {others.length > 0 ? <><h3>Move ETH from {s.bagName(s.bag)}</h3><p className="note">It travels as a private send, so the chain doesn't show that both accounts are yours.</p>
+      <div className="chips picks" role="group" aria-label="Move to">{others.map(b => <button key={b.n} aria-pressed={b.n === dest} onClick={() => setTo(b.n)}><i data-n={b.n % 5} aria-hidden="true" />{b.name}</button>)}</div>
+      <label className="field"><span>Amount, plus {num(Number(formatEther(fee)))} ETH network fee</span><span className="in"><input inputMode="decimal" value={v} onChange={e => setV(e.target.value)} /><b>ETH</b></span></label>
+      <button className="go" disabled={!!s.step || !w || short_ || dest == null} onClick={() => a.go(() => store.moveTo(dest!, w), `Moved to ${s.bagName(dest!)}.`)}>{s.step || (w && short_ ? 'Not enough ETH' : `Move to ${s.bagName(dest!)}`)}</button></>
+      : <p className="note">Tap the account name at the top to add another. Each one has its own balance, its own profit and loss and its own orders, all behind this passkey.</p>}{a.say}
+    {s.bag > 0 && <button className="quiet" onClick={() => a.go(() => store.dropBag(s.bag), '')}>Take {s.bagName(s.bag)} off the list</button>}</>
+}
 function Account() {
   const s = useStore(), [to, setTo] = useState(''), [v, setV] = useState('0.1'), [sure, setSure] = useState(false), a = useAction()
   return <div className="stack"><h2>Account</h2>
     <div className="key card ink"><span className="glyph" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="8" cy="12" r="4" /><path d="M12 12h9M18 12v3M21 12v2" /></svg></span><div><b>Your passkey is your account</b><p>It lives in your password manager and syncs to your devices. There's no email and no seed phrase. If you delete the passkey, the balance can't be recovered.</p></div></div>
+    <Bags />
     <h3>Send privately</h3><p className="note">Neither of you, nor the amount, shows on chain.</p>
     <label className="field"><span>Their Sorien address</span><span className="in"><input value={to} onChange={e => setTo(e.target.value)} placeholder="sorien2…" /></span></label>
     <label className="field"><span>Amount</span><span className="in"><input inputMode="decimal" value={v} onChange={e => setV(e.target.value)} /><b>ETH</b></span></label>
@@ -671,7 +706,7 @@ function Terminal() {
       <div className="seg viewsw" role="group" aria-label="View">{(['terminal', 'pulse'] as const).map(v => <button key={v} aria-pressed={view === v} onClick={() => setView(v)}>{v === 'terminal' ? 'Terminal' : 'Pulse'}</button>)}</div>
       {view === 'terminal' && <TopSearch />}
       <nav aria-label="Sections">{s.seed && TABS.map(x => <button key={x} aria-current={x === t ? 'page' : undefined} onClick={() => setT(x)}>{x}</button>)}</nav>
-      {s.seed && view === 'terminal' && <TopQuick />}<Status />
+      {s.seed && <Switcher go={x => { setView('terminal'); setT(x) }} />}{s.seed && view === 'terminal' && <TopQuick />}<Status />
       {s.seed && <button className="streamer" aria-pressed={stream} aria-label="Hide everything I own" title={stream ? 'Show what I own (H)' : 'Hide everything I own (H)'} onClick={() => setStream(!stream)}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2.500 12S6 5.500 12 5.500 21.500 12 21.500 12 18 18.500 12 18.500 2.500 12 2.500 12Z" /><circle cx="12" cy="12" r="2.800" />{stream && <path d="M4 4l16 16" />}</svg></button>}
       <div className="modes" role="group" aria-label="Appearance">{MODES.map(m => <button key={m} aria-pressed={mode === m} aria-label={`${m[0].toUpperCase()}${m.slice(1)} mode`} title={`${m[0].toUpperCase()}${m.slice(1)}`} onClick={() => theme.set(m)}><svg viewBox="0 0 24 24" aria-hidden="true">{ICON[m]}</svg></button>)}</div>
     </header>
@@ -685,6 +720,6 @@ function Terminal() {
 </div>
         <Chart coin={c} /><Positions go={setT} /></> : <p className="note">{s.coinsError || 'Loading coins'}</p>}</section>
       {c && <Market coin={c} />}</div>}</>}
-      <section className="side">{t === 'Trade' ? <>{s.myQuiet && <QuietCard q={s.myQuiet} />}{s.myExits.map(p => <ExitCard key={p.id} p={p} />)}{c && <Trade coin={c} />}<Wallet go={setT} /></> : t === 'Deposit' ? <Deposit /> : t === 'Withdraw' ? <Withdraw /> : t === 'Agent' ? <Agent /> : <Account />}</section>
+      <section className="side" key={s.bag}>{t === 'Trade' ? <>{s.myQuiet && <QuietCard q={s.myQuiet} />}{s.myExits.map(p => <ExitCard key={p.id} p={p} />)}{c && <Trade coin={c} />}<Wallet go={setT} /></> : t === 'Deposit' ? <Deposit /> : t === 'Withdraw' ? <Withdraw /> : t === 'Agent' ? <Agent /> : <Account />}</section>
     </main></div>
 }

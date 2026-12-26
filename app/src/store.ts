@@ -16,7 +16,7 @@ export type Holder = { address: string; balance: string; pct: number; isCreator:
 export type Candle = { t: number; open: string; high: string; low: string; close: string }
 type Config = { chainId: number; rpc: string; api?: string; sizes?: string[]; manager?: Hex; launchHook?: Hex; relayer: string | null; contracts: Contracts | null }
 export type Info = { relayer: Hex; fees: { trade: bigint; enter: bigint; ride: bigint }; nextFerry: number; waiting: Record<string, number>; cap: bigint; exposure: bigint; feeBps: bigint; minRiders: bigint; ferries: bigint; paused: boolean; flowRoom?: bigint }
-export type Ticket = { id: string; size: string; to: Hex; nullifiers: string[]; state: 'waiting' | 'left' | 'gone' }
+export type Ticket = { /** Which account boarded. Missing on older tickets, which were all the first. */ bag?: number; id: string; size: string; to: Hex; nullifiers: string[]; state: 'waiting' | 'left' | 'gone' }
 /** What a coin cost you, kept only on this device. cost and qty are in wei; realized is ETH made or lost on sells, and out is what the sold part had cost. */
 export type Basis = { cost: bigint; qty: bigint; realized: bigint; out?: bigint; symbol?: string }
 export type Rules = { coin: Hex; symbol: string; dip: number; spend: string; times: number; profit: number; stop: number; ref: number; bought: number; entries: number[]; on: boolean }
@@ -49,6 +49,11 @@ const disk = {
   get<T>(k: string, d: T): T { try { const v = localStorage.getItem('sorien.' + k); return v ? unjson(v) : d } catch { return d } },
   set(k: string, v: unknown) { try { localStorage.setItem('sorien.' + k, json(v)) } catch { /* private mode */ } },
 }
+/** One of the accounts behind a passkey. `n` picks its keys and never changes. The name stays on this device. */
+export type Bag = { n: number; name: string }
+export const MAX_BAGS = 10
+/** The first account keeps the keys and the saved data it always had. */
+const slot = (n: number) => (n ? 10 + n * 2 : 0), own = (k: string, n: number) => (n ? `${k}.${n}` : k)
 const sleep = (ms: number) => new Promise(r => setTimeout(r, ms))
 export const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase()
 
@@ -63,11 +68,24 @@ class Store {
   // The account key lives only in this tab's memory and session. A passkey brings it back.
   seed: Hex | null = session.get()
   hasPasskey = (() => { try { return localStorage.getItem('sorien.passkey') === '1' } catch { return false } })()
-  notes: Note[] = []; pocket: Note[] = []
-  basis: Record<string, Basis> = disk.get('basis', {})
-  tickets: Ticket[] = disk.get('tickets', []); rules: Rules | null = disk.get('rules', null); quiet: Quiet | null = disk.get('quiet', null); exits: Exit[] = disk.get<Exit[] | null>('exits', null) ?? []
-  log: { at: number; text: string }[] = disk.get('log', [])
-  step = ''; synced = false; syncError = ''; boxIndex = disk.get('box', 0); v = 0
+  // Several accounts can live behind one passkey. Their keys share nothing an outsider could match up.
+  bags: Bag[] = [{ n: 0, name: 'Main' }]; bag = 0; purse: Record<number, { notes: Note[]; pocket: Note[] }> = {}
+  get notes() { return this.purse[this.bag]?.notes ?? [] }
+  get pocket() { return this.purse[this.bag]?.pocket ?? [] }
+  private books: Record<number, Record<string, Basis>> = {}
+  private book(n: number) { return (this.books[n] ??= disk.get<Record<string, Basis> | null>(own('basis', n), null) ?? {}) }
+  get basis() { return this.book(this.bag) }
+  allTickets: Ticket[] = disk.get<Ticket[] | null>('tickets', null) ?? []
+  get tickets() { return this.allTickets.filter(t => (t.bag ?? 0) === this.bag) }
+  private plans: Record<number, Rules | null> = {}
+  private rulesOf(n: number) { return n in this.plans ? this.plans[n] : (this.plans[n] = disk.get<Rules | null>(own('rules', n), null)) }
+  get rules() { return this.rulesOf(this.bag) }
+  private logs: Record<number, { at: number; text: string }[]> = {}
+  private logOf(n: number) { return (this.logs[n] ??= disk.get<{ at: number; text: string }[] | null>(own('log', n), null) ?? []) }
+  get log() { return this.logOf(this.bag) }
+  get boxIndex() { return disk.get<number | null>(own('box', this.bag), null) ?? 0 }
+  quiet: Quiet | null = disk.get('quiet', null); exits: Exit[] = disk.get<Exit[] | null>('exits', null) ?? []
+  step = ''; synced = false; syncError = ''; v = 0
   private subs = new Set<() => void>(); private agentBusy = false
   subscribe = (f: () => void) => { this.subs.add(f); return () => this.subs.delete(f) }
   bump() { this.v++; this.subs.forEach(f => f()) }
@@ -78,13 +96,13 @@ class Store {
     const chain = defineChain({ id: this.cfg.chainId, name: 'Robinhood Chain', nativeCurrency: { name: 'ETH', symbol: 'ETH', decimals: 18 }, rpcUrls: { default: { http: [this.cfg.rpc] } } })
     this.pub = createPublicClient({ chain, transport: http(this.cfg.rpc) }) as PublicClient
     if (this.cfg.contracts) this.chain = new Chain(this.pub, this.cfg.contracts, this.cfg.chainId)
-    this.bump(); void this.loadCoins(); void this.refresh(); void this.loadOurs()
+    this.loadBags(); this.bump(); void this.loadCoins(); void this.refresh(); void this.loadOurs()
     if (this.linked) void this.byAddress([this.linked]).then(([c]) => { if (c) { this.coin = c; this.bump() } })
     setInterval(() => { if (!document.hidden) void this.loadOurs() }, 15_000)
     setInterval(() => { if (!document.hidden) void this.loadCoins() }, 20_000); setInterval(() => void this.refresh(), 8_000); setInterval(() => void this.agent(), 12_000); setInterval(() => void this.quietTick(), 2_000)
     try { new Worker(new URL('./tick.ts', import.meta.url), { type: 'module' }).onmessage = () => { void this.exitTick(); void this.quietTick() } } catch { setInterval(() => void this.exitTick(), 4_000) }
     // Another tab may be running or changing the same order.
-    window.addEventListener('storage', e => { if (e.key === 'sorien.exits') { this.exits = disk.get<Exit[] | null>('exits', null) ?? []; this.bump() } if (e.key === 'sorien.quiet') { this.quiet = disk.get('quiet', null); this.bump() } if (e.key === 'sorien.basis') { this.basis = disk.get<Record<string, Basis> | null>('basis', null) ?? {}; this.bump() } })
+    window.addEventListener('storage', e => { if (e.key === 'sorien.exits') { this.exits = disk.get<Exit[] | null>('exits', null) ?? []; this.bump() } if (e.key === 'sorien.quiet') { this.quiet = disk.get('quiet', null); this.bump() } if (e.key?.startsWith('sorien.basis')) { this.books = {}; this.bump() } if (e.key === 'sorien.bags') this.loadBags(); if (e.key === 'sorien.tickets') { this.allTickets = disk.get<Ticket[] | null>('tickets', null) ?? []; this.bump() } })
   }
   private direct?: ReturnType<typeof createMarket>
   /** Reads market data from this site's own feed. If the feed is busy or down, the same data is read straight from its sources on this device, so lists and charts keep working. */
@@ -182,28 +200,87 @@ class Store {
   }
   get keys() { return this.accounts()?.main ?? null }
   get agentKeys() { return this.accounts()?.agent ?? null }
-  private cache: { seed: Hex | null; main?: ReturnType<typeof deriveAccount>; agent?: ReturnType<typeof deriveAccount> } = { seed: null }
-  accounts() {
-    if (!this.seed) return null
-    if (this.cache.seed !== this.seed) this.cache = { seed: this.seed, main: deriveAccount(this.seed), agent: deriveAccount(this.seed, 1) }
-    return this.cache as Required<typeof this.cache>
+  private cache: { seed: Hex | null; of: Record<number, { main: ReturnType<typeof deriveAccount>; agent: ReturnType<typeof deriveAccount> }> } = { seed: null, of: {} }
+  /** The keys of one account: its own, and its agent's pocket. */
+  private acct(n: number) {
+    if (this.cache.seed !== this.seed) this.cache = { seed: this.seed, of: {} }
+    return (this.cache.of[n] ??= { main: deriveAccount(this.seed!, slot(n)), agent: deriveAccount(this.seed!, slot(n) + 1) })
   }
+  accounts() { return this.seed ? this.acct(this.bag) : null }
+  /** The balance a signer spends from. */
+  private notesOf(s: Signer) { for (const { n } of this.bags) { const a = this.acct(n); if (s.view.account === a.main.view.account) return this.purse[n]?.notes ?? []; if (s.view.account === a.agent.view.account) return this.purse[n]?.pocket ?? [] } return [] }
+  private bal(n: number, token: Hex) { return this.balance(token, this.purse[n]?.notes ?? []) }
+
+  // ---------- several accounts ----------
+  private saveBags(gone?: number[]) { const was = disk.get<{ of: string; gone?: number[] } | null>('bags', null), of = this.whoOf(0); disk.set('bags', { of, list: this.bags, gone: gone ?? (was?.of === of ? was.gone : []) ?? [] }) }
+  /** The list belongs to one passkey. Another passkey on the same device starts with its own. */
+  private loadBags() {
+    if (!this.seed) return
+    const d = disk.get<{ of: string; list: Bag[] } | null>('bags', null), list = d?.of === this.whoOf(0) ? d.list.filter(b => Number.isInteger(b.n) && b.n >= 0 && b.n < MAX_BAGS) : []
+    this.bags = list.some(b => b.n === 0) ? list : [{ n: 0, name: 'Main' }, ...list]
+    const at = disk.get<number | null>('bag', null) ?? 0; if (!this.bags.some(b => b.n === this.bag)) this.bag = 0; else if (!this.opened && this.bags.some(b => b.n === at)) this.bag = at
+    this.opened = true; this.bump()
+  }
+  private opened = false
+  private nameFor(n: number) { return n ? `Account ${n + 1}` : 'Main' }
+  bagName(n: number) { return this.bags.find(b => b.n === n)?.name ?? this.nameFor(n) }
+  /** Which of your accounts an order belongs to, or -1 if it isn't yours. */
+  private bagOf(who: string) { return this.seed ? this.bags.find(b => this.whoOf(b.n) === who)?.n ?? -1 : -1 }
+  useBag = (n: number) => { if (n === this.bag || !this.bags.some(b => b.n === n)) return; this.bag = n; disk.set('bag', n); this.bump() }
+  addBag = (name = '') => {
+    let n = 1; while (this.bags.some(b => b.n === n)) n++
+    if (n >= MAX_BAGS) throw new Error(`${MAX_BAGS} accounts is the most one passkey can hold here`)
+    this.bags = [...this.bags, { n, name: name.trim().slice(0, 20) || this.nameFor(n) }].sort((a, b) => a.n - b.n)
+    this.saveBags((disk.get<{ gone?: number[] } | null>('bags', null)?.gone ?? []).filter(x => x !== n)); this.useBag(n); void this.refresh()
+  }
+  nameBag = (n: number, name: string) => { this.bags = this.bags.map(b => (b.n === n ? { n, name: name.trim().slice(0, 20) || this.nameFor(n) } : b)); this.saveBags(); this.bump() }
+  /** Takes an empty account off the list. Its keys come from the passkey, so adding one again brings the same account back. */
+  dropBag = async (n: number) => {
+    if (!n) throw new Error('The first account always stays')
+    const p = this.purse[n], who = this.whoOf(n)
+    if (!p || !this.synced || p.notes.length || p.pocket.length) throw new Error('This account still holds something. Move it out first.')
+    if (this.exits.some(x => x.who === who && x.state !== 'done') || (this.quiet?.who === who && this.quiet.state !== 'done') || this.rulesOf(n)?.on || this.allTickets.some(t => t.bag === n && t.state === 'waiting')) throw new Error('This account still has something running. Stop it first.')
+    if ((await this.box(n)).balance > 0n) throw new Error('A deposit is still waiting at this account’s address. Bring it in or take it back first.')
+    this.bags = this.bags.filter(b => b.n !== n); if (this.bag === n) { this.bag = 0; disk.set('bag', 0) }
+    this.saveBags([...(disk.get<{ gone?: number[] } | null>('bags', null)?.gone ?? []), n]); this.bump()
+  }
+  /** On a new device the list is empty, so every account this passkey could have is checked against the chain once. */
+  private looked: Hex | null = null
+  private async findBags() {
+    const seed = this.seed; if (!seed || this.looked === seed || !this.chain || !this.synced) return; this.looked = seed
+    const gone = new Set(disk.get<{ of: string; gone?: number[] } | null>('bags', null)?.gone ?? [])
+    for (let n = 1; n < MAX_BAGS; n++) {
+      if (this.bags.some(b => b.n === n)) continue
+      const v = deriveAccount(seed, slot(n)).view; await sleep(50); await this.chain.prepare(v); if (this.seed !== seed) return
+      if ((gone.has(n) ? this.chain.notes(v).length > 0 : this.chain.used(v)) && !this.bags.some(b => b.n === n)) { this.bags = [...this.bags, { n, name: this.nameFor(n) }].sort((a, b) => a.n - b.n); this.saveBags(); void this.refresh() }
+    }
+  }
+  /** What one account is worth in ETH, coins at the last price this page has seen. */
+  worth(n: number) { const p = this.purse[n]; if (!p) return 0; let t = 0; for (const [a, b] of balances([...p.notes, ...p.pocket])) { const c = same(a, ETH) ? 1 : +([this.ours, this.coin, ...this.coins].find(c => c && same(c.address, a))?.price ?? 0); t += Number(b) / 1e18 * c } return t }
+  /** What is running on each account, so nothing keeps trading unseen. */
+  running(n: number) { const who = this.seed ? this.whoOf(n) : ''; return { plans: this.exits.filter(p => p.who === who && p.state === 'on').length, quiet: this.quiet?.who === who && this.quiet.state === 'on', agent: !!this.rulesOf(n)?.on } }
+  /** ETH from the open account to another of yours. On chain it looks like any other private send. */
+  moveTo = (n: number, amount: bigint) => { const from = this.bag; return this.run(async say => {
+    if (n === from || !this.bags.some(b => b.n === n)) throw new Error('Pick another account')
+    const me = this.acct(from).main.owner; await this.gather(me, amount + (this.info?.fees.trade ?? 0n), say)
+    await this.submit(me, ETH, { kind: 'send', amount, to: this.acct(n).main.view }, '/relay', say); await this.settle()
+  }) }
   async refresh() {
     if (!this.chain) return
     try { this.info = await this.call('/info'); if (this.info!.nextFerry < Date.now()) void this.call('/sail').catch(() => {}) } catch { this.info = null }
     this.bump()
     try {
       await this.chain.sync(); this.syncError = ''
-      const a = this.accounts()
-      if (a) { await this.chain.prepare(a.main.view); await this.chain.prepare(a.agent.view) }
-      if (a && this.accounts() === a) {
-        for (const t of this.tickets.filter(t => t.state === 'waiting')) if (t.nullifiers.some(n => this.chain!.spent.has(BigInt(n)))) t.state = 'left'
-        disk.set('tickets', this.tickets)
-        const held = new Set(this.tickets.filter(t => t.state === 'waiting').flatMap(t => t.nullifiers))
+      const seed = this.seed, bags = seed ? this.bags.map(b => ({ n: b.n, ...this.acct(b.n) })) : []
+      for (const a of bags) { await this.chain.prepare(a.main.view); await this.chain.prepare(a.agent.view) }
+      if (seed && this.seed === seed) {
+        for (const t of this.allTickets.filter(t => t.state === 'waiting')) if (t.nullifiers.some(n => this.chain!.spent.has(BigInt(n)))) t.state = 'left'
+        disk.set('tickets', this.allTickets)
+        const held = new Set(this.allTickets.filter(t => t.state === 'waiting').flatMap(t => t.nullifiers))
         const free = (v: View) => this.chain!.notes(v).filter(n => !held.size || !held.has(String(nullifierOf(n, v.nullKey))))
-        this.notes = free(a.main.view); this.pocket = free(a.agent.view)
+        this.purse = Object.fromEntries(bags.map(a => [a.n, { notes: free(a.main.view), pocket: free(a.agent.view) }]))
       }
-      this.synced = true
+      this.synced = true; void this.findBags().catch(() => { this.looked = null })
     } catch { this.syncError = 'Robinhood Chain is not answering. Balances may be out of date.' }
     this.bump()
   }
@@ -233,11 +310,17 @@ class Store {
   private use(out: ArrayBuffer) {
     const seed = keccak256(concat([toHex(new Uint8Array(out)), toHex('sorien.seed.v1')]))
     this.seed = seed; session.set(seed); this.hasPasskey = true; try { localStorage.setItem('sorien.passkey', '1') } catch { /* private mode */ }
-    this.synced = false; this.bump(); void this.refresh()
+    this.synced = false; this.opened = false; this.looked = null; this.loadBags(); this.bump(); void this.refresh()
   }
   /** Closes the account in this tab. The passkey opens it again. */
-  lock() { this.seed = null; session.set(null); this.notes = []; this.pocket = []; this.synced = false; this.bump() }
-  forget() { session.set(null); this.hasPasskey = false; try { localStorage.removeItem('sorien.passkey') } catch { /* private mode */ } this.seed = null; this.notes = []; this.pocket = []; this.rules = null; this.quiet = null; this.exits = []; this.tickets = []; this.log = []; for (const k of ['seed', 'rules', 'quiet', 'exits', 'tickets', 'log', 'box', 'basis']) disk.set(k, null); this.basis = {}; this.boxIndex = 0; this.bump() }
+  lock() { this.seed = null; session.set(null); this.purse = {}; this.synced = false; this.bump() }
+  forget() {
+    session.set(null); this.hasPasskey = false; try { localStorage.removeItem('sorien.passkey') } catch { /* private mode */ }
+    this.seed = null; this.purse = {}; this.books = {}; this.plans = {}; this.logs = {}; this.quiet = null; this.exits = []; this.allTickets = []
+    for (const k of ['seed', 'quiet', 'exits', 'tickets', 'bags', 'bag']) disk.set(k, null)
+    for (let n = 0; n < MAX_BAGS; n++) for (const k of ['rules', 'log', 'box', 'basis']) disk.set(own(k, n), null)
+    this.bags = [{ n: 0, name: 'Main' }]; this.bag = 0; this.opened = false; this.bump()
+  }
 
   // ---------- spending ----------
   // Proofs are made in a worker, so the page stays responsive. One at a time.
@@ -252,7 +335,7 @@ class Store {
     say('Syncing'); await this.refresh()
     if (!this.info) throw new Error('The relayer is not answering. Your balance is safe, try again in a minute.')
     const fee = path === '/board' ? this.info.fees.ride : this.info.fees.trade
-    const notes = signer.view.account === this.accounts()!.agent.view.account ? this.pocket : this.notes
+    const notes = this.notesOf(signer)
     // With `all`, the two biggest pieces leave whole. The amount is worked out here, so it always matches the latest fee.
     const top = notes.filter(n => same(n.token, token)).sort((a, b) => (a.amount > b.amount ? -1 : 1)).slice(0, 2), sum = top.reduce((t, n) => t + n.amount, 0n)
     if (all) { if (sum <= fee) throw new Error('What is left is less than the network fee'); action = { ...action, amount: sum - fee } }
@@ -266,7 +349,7 @@ class Store {
   /** The vault spends two pieces of a balance at a time. Joins small pieces first when one action needs more. */
   private async gather(signer: Signer, need: bigint, say: (s: string) => void) {
     for (let i = 0; i < 12; i++) {
-      const notes = (signer.view.account === this.accounts()!.agent.view.account ? this.pocket : this.notes).filter(n => same(n.token, ETH)).sort((a, b) => (a.amount > b.amount ? -1 : 1))
+      const notes = this.notesOf(signer).filter(n => same(n.token, ETH)).sort((a, b) => (a.amount > b.amount ? -1 : 1))
       if (pickNotes(notes, ETH, need) || notes.length < 3 || notes.reduce((t, n) => t + n.amount, 0n) < need) return
       say('Joining small pieces of your balance')
       await this.submit(signer, ETH, { kind: 'send', amount: 0n, to: signer.view }, '/relay', () => {}, true); await this.settle()
@@ -291,7 +374,7 @@ class Store {
     if (buy) { await this.gather(signer, amount + (this.info?.fees.trade ?? 0n), say); await this.submit(signer, ETH, { kind: 'swap', amount, tokenOut: coin, minOut: await min(amount), deadline: deadline(), maxFeeBps }, '/relay', say); await this.settle(); return }
     let left = amount
     while (left > 0n) {
-      const ns = (signer.view.account === this.accounts()!.agent.view.account ? this.pocket : this.notes).filter(n => same(n.token, coin)).sort((a, b) => (a.amount > b.amount ? -1 : 1)).slice(0, 2)
+      const ns = this.notesOf(signer).filter(n => same(n.token, coin)).sort((a, b) => (a.amount > b.amount ? -1 : 1)).slice(0, 2)
       const can = ns.reduce((t, n) => t + n.amount, 0n); const part = can < left ? can : left; if (part === 0n) break
       await this.submit(signer, coin, { kind: 'swap', amount: part, tokenOut: ETH, minOut: await min(part), deadline: deadline(), maxFeeBps }, '/relay', say); await this.settle(); left -= part
     }
@@ -302,20 +385,20 @@ class Store {
     if (w != null && w > .15) throw new Error(`That would cost you about ${Math.round((1 / (1 - w) - 1) * 100)}% more than the market price, so it was stopped. Open the coin and buy less.`)
     return this.trade(coin, true, amount, 5)
   }
-  trade = (coin: Coin, buy: boolean, amount: bigint, slip: number) => this.run(async say => {
+  trade = (coin: Coin, buy: boolean, amount: bigint, slip: number, n = this.bag) => this.run(async say => {
     if (buy && isFake(coin)) throw new Error(FAKE)
-    const k = coin.address.toLowerCase(), c0 = this.balance(coin.address), h0 = this.balance(ETH)
-    try { await this.swap(this.accounts()!.main.owner, coin.address, buy, amount, slip, say) } finally { this.record(k, this.balance(coin.address) - c0, this.balance(ETH) - h0) }
+    const k = coin.address.toLowerCase(), c0 = this.bal(n, coin.address), h0 = this.bal(n, ETH)
+    try { await this.swap(this.acct(n).main.owner, coin.address, buy, amount, slip, say) } finally { this.record(k, this.bal(n, coin.address) - c0, this.bal(n, ETH) - h0, n) }
   })
   /** Updates what a coin cost you from how the balances moved. A sell takes its share of the cost and books the rest as profit or loss. */
-  private record(k: string, dCoin: bigint, dEth: bigint) {
-    this.basis = disk.get<Record<string, Basis> | null>('basis', null) ?? this.basis // another tab may have traded since
-    const b = this.basis[k] ?? { cost: 0n, qty: 0n, realized: 0n }
+  private record(k: string, dCoin: bigint, dEth: bigint, n: number) {
+    const book = disk.get<Record<string, Basis> | null>(own('basis', n), null) ?? this.book(n) // another tab may have traded since
+    const b = book[k] ?? { cost: 0n, qty: 0n, realized: 0n }
     if (dCoin > 0n) { b.cost += dEth < 0n ? -dEth : 0n; b.qty += dCoin }
     else if (dCoin < 0n && b.qty > 0n) { if (b.out == null) { b.out = 0n; b.realized = 0n } /* older records kept no cost for what was sold */ const sold = -dCoin > b.qty ? b.qty : -dCoin, part = (b.cost * sold) / b.qty; b.cost -= part; b.qty -= sold; b.out += part; b.symbol = this.coins.find(c => c.address.toLowerCase() === k)?.symbol ?? b.symbol; b.realized += (dEth > 0n ? dEth : 0n) - part }
     else return
     if (b.qty === 0n) b.cost = 0n
-    this.basis = { ...this.basis, [k]: b }; disk.set('basis', this.basis); this.bump()
+    this.books[n] = { ...book, [k]: b }; disk.set(own('basis', n), this.books[n]); this.bump()
   }
   /** Average entry in ETH per whole coin, if you hold any. */
   entry(a: Hex) { const b = this.basis[a.toLowerCase()]; return b && b.qty > 0n ? Number(b.cost) / Number(b.qty) : null }
@@ -325,19 +408,19 @@ class Store {
     await this.submit(from, ETH, { kind: 'send', amount, to: toPocket ? a.agent.view : a.main.view }, '/relay', say); await this.settle()
   })
   sendTo = (address: string, amount: bigint) => this.run(async say => {
-    const to = parseAddress(address); if (!to) throw new Error('That is not a Sorien address. They start with sorien2. Older sorien1 addresses no longer work, so ask them for their new one.')
-    await this.gather(this.accounts()!.main.owner, amount + (this.info?.fees.trade ?? 0n), say); await this.submit(this.accounts()!.main.owner, ETH, { kind: 'send', amount, to }, '/relay', say); await this.settle()
+    const me = this.accounts()!.main.owner, to = parseAddress(address); if (!to) throw new Error('That is not a Sorien address. They start with sorien2. Older sorien1 addresses no longer work, so ask them for their new one.')
+    await this.gather(me, amount + (this.info?.fees.trade ?? 0n), say); await this.submit(me, ETH, { kind: 'send', amount, to }, '/relay', say); await this.settle()
   })
   withdraw = (size: bigint, recipient: Hex, ferry: boolean) => this.run(async say => {
-    const me = this.accounts()!.main.owner; await this.gather(me, size + (this.info?.fees.ride ?? 0n), say)
+    const n = this.bag, me = this.acct(n).main.owner; await this.gather(me, size + (this.info?.fees.ride ?? 0n), say)
     const { r, nullifiers } = await this.submit(me, ETH, { kind: 'withdraw', amount: size, recipient }, ferry ? '/board' : '/relay', say)
-    if (ferry) { this.tickets.unshift({ id: r.ticket, size: formatEther(size), to: recipient, nullifiers, state: 'waiting' }); disk.set('tickets', this.tickets); await this.refresh() } else await this.settle()
+    if (ferry) { this.allTickets.unshift({ bag: n, id: r.ticket, size: formatEther(size), to: recipient, nullifiers, state: 'waiting' }); disk.set('tickets', this.allTickets); await this.refresh() } else await this.settle()
   })
   /** Takes out everything. Pieces worth less than the fee to join them stay behind. */
   withdrawAll = (recipient: Hex) => this.run(async say => {
     const me = this.accounts()!.main.owner
     for (let i = 0; i < 30; i++) {
-      const fee = this.info?.fees.trade ?? 0n, n = this.notes.filter(n => same(n.token, ETH)).map(n => n.amount).sort((a, b) => (a > b ? -1 : 1))
+      const fee = this.info?.fees.trade ?? 0n, n = this.notesOf(me).filter(n => same(n.token, ETH)).map(n => n.amount).sort((a, b) => (a > b ? -1 : 1))
       if (!(n[2] > fee)) break
       say('Joining small pieces of your balance'); await this.submit(me, ETH, { kind: 'send', amount: 0n, to: me.view }, '/relay', () => {}, true); await this.settle()
     }
@@ -346,50 +429,55 @@ class Store {
   get sorienAddress() { const a = this.accounts(); return a ? toAddress(a.main.view) : '' }
 
   // ---------- deposits ----------
-  /** A refund wallet of its own for every deposit, so no wallet you use appears next to it on chain. */
-  refundKey(i: number) { return privateKeyToAccount(keccak256(concat([this.seed!, toHex(`sorien.refund.${i}`)]))) }
-  async box() {
-    const v = this.accounts()!.main.view
+  /** A refund wallet of its own for every deposit, so no wallet you use appears next to it on chain. Two accounts never share one, or it would tie them together. */
+  refundKey(i: number, n = this.bag) { return privateKeyToAccount(keccak256(concat([this.seed!, toHex(n ? `sorien.refund.${n}.${i}` : `sorien.refund.${i}`)]))) }
+  async box(n = this.bag) {
+    const v = this.acct(n).main.view; let i = disk.get<number | null>(own('box', n), null) ?? 0
     const used = (i: number) => SIZES.some(s => { const amt = BigInt(Math.round(Number(s) * 1e6)) * 10n ** 12n, c = complete(partialOf(v.account, depositBlinding(v, i)), amt, ETH); return this.chain!.leaves.some(l => l.commitment === c) })
-    while (used(this.boxIndex)) this.boxIndex++
-    disk.set('box', this.boxIndex)
-    const i = this.boxIndex, refundTo = this.refundKey(i).address
+    while (used(i)) i++
+    disk.set(own('box', n), i)
+    const refundTo = this.refundKey(i, n).address
     const address = await this.pub.readContract({ address: this.cfg.contracts!.gate, abi: gateAbi, functionName: 'boxAddress', args: [depositPartial(v, i), refundTo] })
     return { i, address, refundTo, balance: await this.pub.getBalance({ address }) }
   }
   enter = (i: number, size: bigint, tx?: string) => this.run(async say => {
-    const v = this.accounts()!.main.view; say('Bringing it into the vault')
-    await this.call('/enter', { partial: depositPartial(v, i), refundTo: this.refundKey(i).address, size, note: encryptNote({ amount: size, token: ETH, blinding: depositBlinding(v, i) }, v), tx })
+    const n = this.bag, v = this.acct(n).main.view; say('Bringing it into the vault')
+    await this.call('/enter', { partial: depositPartial(v, i), refundTo: this.refundKey(i, n).address, size, note: encryptNote({ amount: size, token: ETH, blinding: depositBlinding(v, i) }, v), tx })
     await this.settle()
   })
   refund = (i: number, to: Hex) => this.run(async say => {
-    const account = this.refundKey(i), wallet = createWalletClient({ account, chain: this.pub.chain!, transport: http(this.cfg.rpc) })
+    const n = this.bag, account = this.refundKey(i, n), wallet = createWalletClient({ account, chain: this.pub.chain!, transport: http(this.cfg.rpc) })
     if ((await this.pub.getBalance({ address: account.address })) === 0n) throw new Error(`Send 0.005 ETH for gas to ${account.address} first, then try again`)
     say('Taking it back')
-    await this.pub.waitForTransactionReceipt({ hash: await wallet.writeContract({ address: this.cfg.contracts!.gate, abi: gateAbi, functionName: 'refund', args: [depositPartial(this.accounts()!.main.view, i), account.address] }) })
+    await this.pub.waitForTransactionReceipt({ hash: await wallet.writeContract({ address: this.cfg.contracts!.gate, abi: gateAbi, functionName: 'refund', args: [depositPartial(this.acct(n).main.view, i), account.address] }) })
     const bal = await this.pub.getBalance({ address: account.address }), gas = await this.pub.estimateGas({ account, to, value: 1n }), price = await this.pub.getGasPrice()
     await this.pub.waitForTransactionReceipt({ hash: await wallet.sendTransaction({ to, value: bal - gas * price * 3n, gas: gas * 2n, gasPrice: price }) })
   })
 
   // ---------- quiet orders ----------
   /** Marks whose order this is, without writing anything that names the account. */
-  private get who() { const a = this.accounts(); return a ? keccak256(toHex(`sorien.quiet.${a.main.view.nullKey}`)).slice(0, 18) : '' }
+  private names = new Map<string, string>()
+  private whoOf(n: number) { const k = `${this.seed}.${n}`; let w = this.names.get(k); if (!w) this.names.set(k, w = keccak256(toHex(`sorien.quiet.${this.acct(n).main.view.nullKey}`)).slice(0, 18)); return w }
+  private get who() { return this.seed ? this.whoOf(this.bag) : '' }
   /** The order on this device, if it belongs to the account that is open. */
   get myQuiet() { return this.quiet && this.quiet.who === this.who ? this.quiet : null }
+  /** The order on this device if it is any of yours, open account or not. */
+  private get anyQuiet() { return this.quiet && this.bagOf(this.quiet.who) >= 0 ? this.quiet : null }
   private setQuiet(q: Quiet | null) { this.quiet = q; disk.set('quiet', q); this.bump() }
   /** Changes the order as it stands now, so a pause pressed while a piece is on its way is kept. */
   private upd(id: number, f: (q: Quiet) => Partial<Quiet>) { const q = disk.get<Quiet | null>('quiet', null); if (q?.id === id) this.setQuiet({ ...q, ...f(q) }) }
   /** Cost per unit for one piece, from a live quote. */
   private async unitCost(coin: Hex, buy: boolean, piece: bigint) { const out = await this.chain!.quote(coin, buy, piece); if (out === 0n) throw new Error('This trade could not be priced'); return { out, cost: Number(piece) / Number(out) } }
   startQuiet = async (coin: Coin, buy: boolean, total: bigint, n: number, mins: number, cap: number) => {
+    const who = this.who, at = this.bag // the account that asked, even if another is opened while this is priced
     if (buy && isFake(coin)) throw new Error(FAKE)
     if (!this.chain || !this.info) throw new Error('The relayer is not answering. Try again in a minute.')
-    if (this.myQuiet && this.myQuiet.state !== 'done') throw new Error('One quiet order runs at a time. Stop the other one first.')
+    if (this.anyQuiet && this.anyQuiet.state !== 'done') throw new Error(`One quiet order runs at a time, and ${this.bagName(this.bagOf(this.anyQuiet.who))} has one going. Stop that one first.`)
     const fee = this.info.fees.trade, pieces = split(total, n), big = pieces.reduce((a, b) => (a > b ? a : b)), small = pieces.reduce((a, b) => (a < b ? a : b))
-    if (buy ? total + fee * BigInt(pieces.length) > this.balance(ETH) : total > this.balance(coin.address)) throw new Error(buy ? 'Not enough ETH, counting the network fee on every buy' : `You don’t have that much ${coin.symbol}`)
+    if (buy ? total + fee * BigInt(pieces.length) > this.bal(at, ETH) : total > this.bal(at, coin.address)) throw new Error(buy ? 'Not enough ETH, counting the network fee on every buy' : `You don’t have that much ${coin.symbol}`)
     const [a, b] = await Promise.all([this.unitCost(coin.address, buy, small), this.unitCost(coin.address, buy, big)])
     if ((buy ? small : a.out) < fee * 3n) throw new Error('The pieces are too small for their network fees. Use fewer pieces.')
-    const q = { id: Date.now(), who: this.who, coin: coin.address, symbol: coin.symbol, buy, mins, pieces, gaps: waits(mins * 60_000, pieces.length), done: 0, spent: 0n, got: 0n, base: a.cost, cap, next: Date.now(), fails: 0, state: 'on' as const }
+    const q = { id: Date.now(), who, coin: coin.address, symbol: coin.symbol, buy, mins, pieces, gaps: waits(mins * 60_000, pieces.length), done: 0, spent: 0n, got: 0n, base: a.cost, cap, next: Date.now(), fails: 0, state: 'on' as const }
     const w = worse(buy, big, b.out, +coin.price); if (b.cost > limit(q) || (w != null && w > .15)) throw new Error('This pool is thin, so even one piece would move the price a lot. Use more pieces or a smaller amount.')
     this.setQuiet(q); if (disk.get<Quiet | null>('quiet', null)?.id !== q.id) { this.setQuiet(null); throw new Error('This browser won’t let Sorien save the order, so it can’t run safely. Private windows often block this.') }
     void this.quietTick()
@@ -400,7 +488,7 @@ class Store {
   dropQuiet = () => { if (this.myQuiet) this.setQuiet(null) }
   private quietBusy = false
   private async quietTick() {
-    if (this.quietBusy || this.myQuiet?.state !== 'on' && !this.myQuiet?.flight) return
+    if (this.quietBusy || this.anyQuiet?.state !== 'on' && !this.anyQuiet?.flight) return
     this.quietBusy = true
     try {
       // Two tabs can hold the same order. Only one may act on it at a time.
@@ -408,30 +496,30 @@ class Store {
     } catch { /* the next tick tries again */ } finally { this.quietBusy = false }
   }
   private async quietStep() {
-    this.quiet = disk.get('quiet', null); const q = this.myQuiet
-    if (!q || !this.chain || !this.info || !this.synced || this.syncError || this.step || this.myExits.some(p => p.flight)) return
-    const piece = q.pieces[q.done], id = q.id, now = Date.now()
+    this.quiet = disk.get('quiet', null); const q = this.anyQuiet
+    if (!q || !this.chain || !this.info || !this.synced || this.syncError || this.step || this.anyExits.some(p => p.flight)) return
+    const n = this.bagOf(q.who), piece = q.pieces[q.done], id = q.id, now = Date.now()
     if (q.flight) { // sent earlier, by this page or one that was closed. Look for it before doing anything else.
       if (now - q.flight.at > 5_000) await this.refresh()
-      const have = this.balance(q.coin), moved = q.buy ? have - q.flight.had : q.flight.had - have
-      if (moved > 0n) { const dEth = this.balance(ETH) - q.flight.eth; this.record(q.coin.toLowerCase(), q.buy ? moved : -moved, dEth); this.landed(id, moved, dEth) }
+      const have = this.bal(n, q.coin), moved = q.buy ? have - q.flight.had : q.flight.had - have
+      if (moved > 0n) { const dEth = this.bal(n, ETH) - q.flight.eth; this.record(q.coin.toLowerCase(), q.buy ? moved : -moved, dEth, n); this.landed(id, moved, dEth) }
       else if (now - q.flight.at > GONE) this.upd(id, x => ({ flight: undefined, fails: x.fails + 1, next: now, ...(x.fails >= 2 ? { state: 'paused', note: x.note ?? 'Three tries in a row did not go through.' } : {}) }))
       return
     }
     if (q.state !== 'on' || now < q.next) return
     if (now - q.next > LATE) return this.upd(id, () => ({ state: 'paused', note: 'The tab was closed or asleep, so this stopped. The price may have moved.' }))
     if (this.info.paused) return this.upd(id, () => ({ next: now + 60_000, note: 'Trading is paused right now. Waiting.' }))
-    if (q.buy ? this.balance(ETH) < piece + this.info.fees.trade : this.balance(q.coin) < piece) return this.upd(id, () => ({ state: 'paused', note: q.buy ? 'Not enough ETH left for the next buy.' : `Not enough ${q.symbol} left for the next sell.` }))
+    if (q.buy ? this.bal(n, ETH) < piece + this.info.fees.trade : this.bal(n, q.coin) < piece) return this.upd(id, () => ({ state: 'paused', note: q.buy ? 'Not enough ETH left for the next buy.' : `Not enough ${q.symbol} left for the next sell.` }))
     const { cost } = await this.unitCost(q.coin, q.buy, piece)
     if (cost > limit(q)) return this.upd(id, () => ({ next: Date.now() + 30_000, note: `The price ${q.buy ? 'ran up' : 'fell'} more than ${Math.round(q.cap * 100)}%. Waiting for it to come back.` }))
     if (this.step || disk.get<Quiet | null>('quiet', null)?.state !== 'on') return
-    const had = this.balance(q.coin), eth = this.balance(ETH)
+    const had = this.bal(n, q.coin), eth = this.bal(n, ETH)
     this.upd(id, () => ({ flight: { had, eth, at: Date.now() }, note: undefined }))
     let sent = false
-    try { await this.trade({ address: q.coin, symbol: q.symbol, name: q.symbol } as Coin, q.buy, piece, 5); sent = true } catch (e) { this.upd(id, () => ({ note: (e as Error).message })) }
-    const have = this.balance(q.coin), moved = q.buy ? have - had : had - have
+    try { await this.trade({ address: q.coin, symbol: q.symbol, name: q.symbol } as Coin, q.buy, piece, 5, n); sent = true } catch (e) { this.upd(id, () => ({ note: (e as Error).message })) }
+    const have = this.bal(n, q.coin), moved = q.buy ? have - had : had - have
     // Nothing moved yet: the flight mark stays, and the next ticks watch for it.
-    if (moved > 0n) this.landed(id, moved, this.balance(ETH) - eth); else if (!sent) this.upd(id, x => ({ flight: x.flight && { ...x.flight, at: Date.now() } }))
+    if (moved > 0n) this.landed(id, moved, this.bal(n, ETH) - eth); else if (!sent) this.upd(id, x => ({ flight: x.flight && { ...x.flight, at: Date.now() } }))
   }
   private landed(id: number, moved: bigint, dEth: bigint) {
     this.upd(id, q => {
@@ -445,6 +533,7 @@ class Store {
 
   // ---------- exit plans ----------
   get myExits() { const w = this.who; return this.exits.filter(p => p.who === w) }
+  private get anyExits() { return this.exits.filter(p => this.bagOf(p.who) >= 0) }
   exitFor(a: Hex) { return this.myExits.find(p => same(p.coin, a)) ?? null }
   /** The latest price each plan saw, and how many readings in a row were under its stop. Kept in memory only. */
   marks: Record<number, { mark: number; last: number; low: number; short: number; seen: number }> = {}
@@ -457,6 +546,7 @@ class Store {
   }
   startExit = async (coin: Coin, legs: { x: number; pct: number }[], stop: number, follow: boolean) => {
     if (!this.chain || !this.info) throw new Error('The relayer is not answering. Try again in a minute.')
+    const who = this.who
     const held = this.balance(coin.address), have = this.exitFor(coin.address); if (held === 0n) throw new Error(`You don’t hold any ${coin.symbol}`)
     if (have && have.state !== 'done') throw new Error(`${coin.symbol} already has a plan. Remove it first.`)
     if (!legs.length && !stop) throw new Error('Add a target or a stop loss')
@@ -464,7 +554,7 @@ class Store {
     const paid = this.entry(coin.address), now = await this.mark(coin.address, held, paid ?? (+coin.price || 1e-9)), entry = paid ?? now
     if (stop && now <= entry * (1 - stop)) throw new Error(`${coin.symbol} is already below that stop, so it would sell straight away. Pick a lower one.`)
     const mine = cut(held, legs), fee = Number(this.info.fees.trade); if (mine.some(l => Number(l.amt) * entry * l.x < fee * 3)) throw new Error('One of these sells is too small for its network fee. Use fewer targets.')
-    const p: Exit = { id: Date.now(), who: this.who, coin: coin.address, symbol: coin.symbol, entry, paid: paid != null, qty: held, left: held, legs: mine, stop, follow: !!stop && follow, peak: now, got: 0n, state: 'on', seen: Date.now(), fails: 0 }
+    const p: Exit = { id: Date.now(), who, coin: coin.address, symbol: coin.symbol, entry, paid: paid != null, qty: held, left: held, legs: mine, stop, follow: !!stop && follow, peak: now, got: 0n, state: 'on', seen: Date.now(), fails: 0 }
     this.setExits([...this.exits.filter(x => x !== have), p])
     if (!disk.get<Exit[] | null>('exits', null)?.some(x => x.id === p.id)) { this.setExits(this.exits.filter(x => x.id !== p.id)); throw new Error('This browser won’t let Sorien save the plan, so it can’t run safely. Private windows often block this.') }
     this.marks[p.id] = { mark: now, last: now, low: 0, short: 0, seen: Date.now() }; void this.exitTick()
@@ -474,24 +564,24 @@ class Store {
   dropExit = (id: number) => this.setExits((disk.get<Exit[] | null>('exits', null) ?? []).filter(p => p.id !== id))
   private exitBusy = false
   private async exitTick() {
-    if (this.exitBusy || !this.myExits.some(p => p.state === 'on' || p.flight)) return
+    if (this.exitBusy || !this.anyExits.some(p => p.state === 'on' || p.flight)) return
     this.exitBusy = true
     // Quiet orders use the same lock, so across every open tab only one thing sells at a time.
-    const go = async () => { this.exits = disk.get<Exit[] | null>('exits', null) ?? []; for (const p of this.myExits) try { await this.exitStep(p) } catch { /* the next tick tries again */ } }
+    const go = async () => { this.exits = disk.get<Exit[] | null>('exits', null) ?? []; for (const p of this.anyExits) try { await this.exitStep(p) } catch { /* the next tick tries again */ } }
     try { if (navigator.locks) await navigator.locks.request('sorien.quiet', { ifAvailable: true }, async l => { if (l) await go() }); else await go() } finally { this.exitBusy = false }
   }
   private async exitStep(p: Exit) {
-    if (!this.chain || !this.info || !this.synced || this.syncError || this.step || this.myQuiet?.flight) return
-    const id = p.id, now = Date.now(), dust = BigInt(Math.round((Number(this.info.fees.trade) * 1.5) / p.entry))
+    if (!this.chain || !this.info || !this.synced || this.syncError || this.step || this.anyQuiet?.flight) return
+    const n = this.bagOf(p.who), id = p.id, now = Date.now(), dust = BigInt(Math.round((Number(this.info.fees.trade) * 1.5) / p.entry))
     if (p.flight) {
       if (now - p.flight.at > 4_000) await this.refresh()
-      const f = p.flight, moved = f.had - this.balance(p.coin)
-      if (moved > 0n) { const got = this.balance(ETH) - f.eth; this.record(p.coin.toLowerCase(), -moved, got); this.updX(id, x => sold(x, f.leg, moved, got > 0n ? got : 0n, dust)) }
+      const f = p.flight, moved = f.had - this.bal(n, p.coin)
+      if (moved > 0n) { const got = this.bal(n, ETH) - f.eth; this.record(p.coin.toLowerCase(), -moved, got, n); this.updX(id, x => sold(x, f.leg, moved, got > 0n ? got : 0n, dust)) }
       else if (now - f.at > RETRY) this.updX(id, x => ({ ...x, flight: undefined, fails: x.fails + 1, ...(x.fails >= 4 ? { state: 'paused' as const, note: `${x.note ?? 'The sell did not go through.'} It was tried five times.` } : {}) }))
       return
     }
     if (p.state !== 'on') return
-    const held = this.balance(p.coin), m = (this.marks[id] ??= { mark: 0, last: 0, low: 0, short: 0, seen: p.seen })
+    const held = this.bal(n, p.coin), m = (this.marks[id] ??= { mark: 0, last: 0, low: 0, short: 0, seen: p.seen })
     if (held < p.left) { // sold by hand, or just not synced yet. Give it a few looks before believing it.
       if (++m.short < 4) return
       if (held <= dust) return this.updX(id, x => ({ ...x, state: 'done', left: 0n, note: `You don’t hold ${p.symbol} any more, so this is finished.` }))
@@ -507,39 +597,41 @@ class Store {
     if (away && (leg > -2 || m.low)) { m.seen = now; return this.updX(id, x => ({ ...x, state: 'paused', seen: now, note: leg >= 0 ? 'A target was hit while you were away. Carry on to sell now.' : 'The price fell past your stop while you were away. Carry on to sell now.' })) }
     m.seen = now; if (now - p.seen > 60_000 || peak > p.peak * 1.004) this.updX(id, x => ({ ...x, seen: now, peak: Math.max(x.peak, peak) })); else this.bump()
     if (leg === -2 || this.step || this.info.paused || (disk.get<Exit[] | null>('exits', null) ?? []).find(x => x.id === id)?.state !== 'on') return
-    const amt = leg === -1 || p.legs[leg].amt > p.left ? p.left : p.legs[leg].amt, had = held, eth = this.balance(ETH)
+    const amt = leg === -1 || p.legs[leg].amt > p.left ? p.left : p.legs[leg].amt, had = held, eth = this.bal(n, ETH)
     if (leg === -1 && (await this.quote(p.coin, false, amt)) === 0n) return this.updX(id, x => ({ ...x, state: 'done', note: 'What’s left is worth less than the fee to sell it, so it stayed in your balance.' }))
     this.updX(id, x => ({ ...x, out: leg === -1 ? true : x.out, note: undefined, flight: { leg, had, eth, at: Date.now() } }))
     // A stop has to get out, so it takes a worse price than a target would.
-    try { await this.trade({ address: p.coin, symbol: p.symbol, name: p.symbol } as Coin, false, amt, leg === -1 ? 15 : 5) } catch (e) { this.updX(id, x => ({ ...x, note: (e as Error).message, flight: x.flight && { ...x.flight, at: Date.now() } })) }
-    const moved = had - this.balance(p.coin), got = this.balance(ETH) - eth
+    try { await this.trade({ address: p.coin, symbol: p.symbol, name: p.symbol } as Coin, false, amt, leg === -1 ? 15 : 5, n) } catch (e) { this.updX(id, x => ({ ...x, note: (e as Error).message, flight: x.flight && { ...x.flight, at: Date.now() } })) }
+    const moved = had - this.bal(n, p.coin), got = this.bal(n, ETH) - eth
     if (moved > 0n) this.updX(id, x => sold(x, leg, moved, got > 0n ? got : 0n, dust))
   }
 
   // ---------- agent ----------
   // It signs with the agent key only. The proof itself refuses withdrawals and sends from that key.
-  setRules(r: Rules | null) { this.rules = r; disk.set('rules', r); this.bump(); void this.agent() }
-  private say(text: string) { this.log = [{ at: Date.now(), text }, ...this.log].slice(0, 40); disk.set('log', this.log); this.bump() }
+  setRules(r: Rules | null) { this.plans[this.bag] = r; disk.set(own('rules', this.bag), r); this.bump(); void this.agent() }
+  private say(text: string, n: number) { this.logs[n] = [{ at: Date.now(), text }, ...this.logOf(n)].slice(0, 40); disk.set(own('log', n), this.logs[n]); this.bump() }
   /** ETH per whole coin, from a small live quote. */
   async price(coin: Hex) { const probe = 10n ** 16n; const out = await this.chain!.quote(coin, true, probe); return Number(probe) / Number(out) }
-  private async agent() {
-    const r = this.rules; if (!r?.on || this.agentBusy || this.step || !this.chain || !this.synced) return
+  private async agent() { for (const { n } of this.bags) await this.agentStep(n) }
+  private async agentStep(n: number) {
+    if (!this.seed) return
+    const r = this.rulesOf(n); if (!r?.on || this.agentBusy || this.step || !this.chain || !this.synced) return
     this.agentBusy = true
     try {
-      const me = this.accounts()!.agent.agent, p = await this.price(r.coin), held = this.balance(r.coin, this.pocket)
+      const me = this.acct(n).agent.agent, p = await this.price(r.coin), held = this.balance(r.coin, (this.purse[n]?.pocket ?? []))
       const avg = r.entries.length ? r.entries.reduce((a, b) => a + b, 0) / r.entries.length : 0
       const spend = BigInt(Math.round(Number(r.spend) * 1e6)) * 10n ** 12n
       if (held > 0n && avg && (p >= avg * r.profit || p <= avg * (1 - r.stop / 100))) {
         const won = p >= avg
         await this.run(say => this.swap(me, r.coin, false, held, 8, say))
-        this.setRulesQuiet({ ...r, entries: [], ref: p }); this.say(won ? `Sold all ${r.symbol} at ${(p / avg).toFixed(2)}x` : `Stopped out of ${r.symbol}, down ${Math.round((1 - p / avg) * 100)}%`)
-      } else if (r.bought < r.times && p <= r.ref * (1 - r.dip / 100) && this.balance(ETH, this.pocket) >= spend + (this.info?.fees.trade ?? 0n)) {
+        this.setRulesQuiet({ ...r, entries: [], ref: p }, n); this.say(won ? `Sold all ${r.symbol} at ${(p / avg).toFixed(2)}x` : `Stopped out of ${r.symbol}, down ${Math.round((1 - p / avg) * 100)}%`, n)
+      } else if (r.bought < r.times && p <= r.ref * (1 - r.dip / 100) && this.balance(ETH, (this.purse[n]?.pocket ?? [])) >= spend + (this.info?.fees.trade ?? 0n)) {
         await this.run(say => this.swap(me, r.coin, true, spend, 8, say))
-        this.setRulesQuiet({ ...r, bought: r.bought + 1, entries: [...r.entries, p], ref: p }); this.say(`Bought ${r.spend} ETH of ${r.symbol} on a ${r.dip}% dip`)
-      } else if (p > r.ref && !held) this.setRulesQuiet({ ...r, ref: p })
-    } catch (e) { this.say(`Could not trade: ${(e as Error).message}`); await sleep(20_000) } finally { this.agentBusy = false }
+        this.setRulesQuiet({ ...r, bought: r.bought + 1, entries: [...r.entries, p], ref: p }, n); this.say(`Bought ${r.spend} ETH of ${r.symbol} on a ${r.dip}% dip`, n)
+      } else if (p > r.ref && !held) this.setRulesQuiet({ ...r, ref: p }, n)
+    } catch (e) { this.say(`Could not trade: ${(e as Error).message}`, n); await sleep(20_000) } finally { this.agentBusy = false }
   }
-  private setRulesQuiet(r: Rules) { if (this.rules) { this.rules = { ...r, on: this.rules.on }; disk.set('rules', this.rules); this.bump() } }
+  private setRulesQuiet(r: Rules, n: number) { const was = this.rulesOf(n); if (was) { this.plans[n] = { ...r, on: was.on }; disk.set(own('rules', n), this.plans[n]); this.bump() } }
 }
 const ERR: Record<string, string> = {
   TooLittle: 'The price moved too much. Try again or allow more slippage.', Spent: 'That balance was just used. Wait for it to update.', Paused: 'Trading is paused. You can still withdraw.',

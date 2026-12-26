@@ -87,6 +87,8 @@ export class Chain {
   prepare(v: View, deposits = 200) {
     return (this.scanning = this.scanning.catch(() => {}).then(async () => { const g = this.scan(v, deposits); let t = performance.now(); while (!g.next().done) if (performance.now() - t > 5) { await rest(); t = performance.now() } }))
   }
+  /** Whether an account has ever held anything, spent or not. Call prepare first. */
+  used(v: View) { return (this.known.get(v.account)?.mine.length ?? 0) > 0 }
   /** Unspent notes of an account. Notes are checked against the tree, so a bad message cannot fake a balance. */
   notes(v: View, deposits = 200): Note[] {
     const g = this.scan(v, deposits); while (!g.next().done); // whatever prepare() has not already done

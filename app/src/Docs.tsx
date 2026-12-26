@@ -39,6 +39,10 @@ const DOCS: [id: string, title: string, body: (c?: Contracts) => React.ReactNode
   ['account', 'Your account', () => <>
     <p>Your account is a passkey. There's no email, no seed phrase and no wallet to connect. If the passkey syncs through iCloud Keychain or Google Password Manager, any of your devices opens the account.</p>
     <p>If the passkey itself is gone, so is the balance. Nobody can reset it, because nobody else ever has it.</p></>],
+  ['accounts', 'Several accounts', () => <>
+    <p>One passkey can hold up to 10 accounts. Tap the account name at the top to add one or switch. Each has its own balance, its own profit and loss and its own orders, and exit plans, quiet orders and agents keep running on the ones you aren't looking at.</p>
+    <p>On chain nothing ties them together, and Move ETH sends between them privately for one network fee. You can still link them yourself, by paying into two from the same wallet or withdrawing both to the same one.</p>
+    <p>Names stay on your device. Sign in somewhere new and any account that has been used comes back without its name. They all depend on the same passkey, so if that's gone, every one of them is gone.</p></>],
   ['quiet', 'Quiet orders', () => <>
     <p>A big trade moves the price and stands out. Pick Quietly and Sorien cuts yours into 4, 8 or 16 uneven pieces, then trades them at random times over the stretch you choose. If the price goes too far against you, it waits.</p>
     <p>Every piece is still a public trade in the pool. People can see the vault trading a coin, they just don't see one big order or whose it is. Each piece pays its own network fee.</p>
