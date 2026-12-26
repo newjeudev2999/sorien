@@ -51,14 +51,23 @@ function Coin({ gone }: { gone: number }) {
   return <canvas ref={cv} className="burncoin" role="img" aria-label={gone > 0 ? `The Sorien coin with ${pct(gone * TOKEN_START)} of it burned away` : 'The Sorien coin'} />
 }
 
+/** Counts up to a new total, so a burn that lands while you watch can be seen happening. */
+function Count({ n }: { n: number }) {
+  const [v, set] = useState(n), was = useRef(n)
+  useEffect(() => { const a = was.current; if (a === n || still) { was.current = n; set(n); return } let raf = 0; const t0 = performance.now(); const f = (t: number) => { const u = Math.min(1, (t - t0) / 1600), x = a + (n - a) * (1 - (1 - u) ** 4); was.current = x; set(u === 1 ? n : x); if (u < 1) raf = requestAnimationFrame(f); else was.current = n }; raf = requestAnimationFrame(f); return () => cancelAnimationFrame(raf) }, [n])
+  return <>{whole(v)}</>
+}
+
 export default function Sori() {
   const [d, set] = useState<Info | null>(null), [bad, setBad] = useState(false), [ok, setOk] = useState(false), [all, setAll] = useState(false)
   useEffect(() => {
     document.title = '$SORI, the Sorien token'; let on = true
-    const load = () => fetch(`/api/tokens/${TOKEN.ca}/burns`).then(r => (r.ok ? r.json() : Promise.reject())).then((j: Info) => { if (on) { set(j); setBad(false) } }).catch(() => { if (on) setBad(true) })
-    void load(); const t = setInterval(() => { if (!document.hidden) void load() }, 45_000); return () => { on = false; clearInterval(t) }
+    const load = () => fetch(`/api/tokens/${TOKEN.ca}/burns`, { cache: 'no-store' }).then(r => (r.ok ? r.json() : Promise.reject())).then((j: Info) => { if (on) { set(j); setBad(false) } }).catch(() => { if (on) setBad(true) })
+    void load(); const t = setInterval(() => { if (!document.hidden) void load() }, 8_000), back = () => { if (!document.hidden) void load() }; document.addEventListener('visibilitychange', back); return () => { on = false; clearInterval(t); document.removeEventListener('visibilitychange', back) }
   }, [])
   const burned = d ? Math.max(0, TOKEN_START - units(d.supply)) + units(d.dead) : null, pool = d ? units(d.pool) : 0, vault = d?.vault ? units(d.vault) : 0, rest = Math.max(0, TOKEN_START - (burned ?? 0) - pool - vault)
+  // The proof: every transfer listed has to add up to exactly what the chain says is gone.
+  const adds = !!d?.burns && d.burns.reduce((s, b) => s + BigInt(b.amount), 0n) === BigInt(TOKEN_START) * 10n ** 18n - BigInt(d.supply) + BigInt(d.dead)
   const list = (d?.burns ?? []).filter(b => units(b.amount) >= 1000), hidden = (d?.burns?.length ?? 0) - list.length, shown = all ? list : list.slice(0, 8), c = d?.coin
   const parts = [['Burned', burned ?? 0, '#1a0f14'], ['Trading pool', pool, '#f78db1'], ['Held privately in Sorien', vault, '#e0325e'], ['All other wallets', rest, '#f6d9e2']] as const
   const stats = [c?.priceUsd ? [<Price key="p" n={c.priceUsd} />, 'Price'] : null, c?.marketCapUsd ? [usd(c.marketCapUsd), 'Market cap'] : null, c?.liquidityUsd ? [usd(c.liquidityUsd), 'Liquidity'] : null, d?.holders ? [whole(d.holders), 'Holders'] : null, c?.volume24hUsd ? [usd(c.volume24hUsd), 'Traded in 24h'] : null].filter(Boolean) as [React.ReactNode, string][]
@@ -68,7 +77,7 @@ export default function Sori() {
     <main>
       <section className="burnstage"><Coin gone={burned == null ? 0 : Math.min(1, burned / TOKEN_START)} />
         <div className="bs-top"><h1>$SORI</h1><p>{burned ? <>A piece of this coin is gone. <br />We burned it.</> : 'The Sorien token.'}</p></div>
-        <div className="bs-low"><div aria-live="polite">{burned == null ? <p className="wait">{bad ? 'The chain isn’t answering right now. Trying again.' : 'Reading the chain'}</p> : burned > 0 ? <><b className="gone">{whole(burned)}</b><p>burned so far, {pct(burned)} of the supply</p></> : <p className="wait">Nothing burned yet</p>}</div>
+        <div className="bs-low"><div aria-live="polite">{burned == null ? <p className="wait">{bad ? 'The chain isn’t answering right now. Trying again.' : 'Reading the chain'}</p> : burned > 0 ? <><b className="gone"><Count n={burned} /></b><p>burned so far, {pct(burned)} of the supply</p></> : <p className="wait">Nothing burned yet</p>}</div>
           <div className="bs-act"><a className="go" href={TOKEN.pons} target="_blank" rel="noreferrer">Buy on Pons</a>
             <button onClick={() => { void navigator.clipboard?.writeText(TOKEN.ca).then(() => { setOk(true); setTimeout(() => setOk(false), 1600) }) }} aria-label="Copy the $SORI contract address"><code><span className="wide">{TOKEN.ca}</span><span className="thin">{TOKEN.ca.slice(0, 6)}…{TOKEN.ca.slice(-4)}</span></code><b aria-live="polite">{ok ? 'Copied' : 'Copy'}</b></button></div></div>
       </section>
@@ -76,12 +85,12 @@ export default function Sori() {
       {d && <><section className="bsec"><h2>Every burn, with proof.</h2>
         <p>Burned coins sit at an address nobody has a key to. <a href={`${EXPLORER}/token/${TOKEN.ca}?tab=holders`} target="_blank" rel="noreferrer">Check it yourself</a></p>
         {d.burns == null ? <p className="none">The list isn’t loading right now. The total above still comes straight from the chain.</p> : list.length === 0 ? <p className="none">No burns yet.</p> :
-          <ul className="blog">{shown.map((b, i) => <li key={b.tx + i}><b>{whole(units(b.amount))}</b><span>{pct(units(b.amount))} of supply</span><time dateTime={new Date(b.at).toISOString()}>{new Date(b.at).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}</time><code>from {b.from.slice(0, 6)}…{b.from.slice(-4)}</code><a href={`${EXPLORER}/tx/${b.tx}`} target="_blank" rel="noreferrer">See it on chain</a></li>)}</ul>}
+          <><p className="adds" role="status">{bad ? 'The chain stopped answering. These are the last numbers we read.' : adds ? <><i />Live. These add up to exactly what’s gone.</> : 'A new burn just landed. Its details are on the way.'}</p><ul className="blog">{shown.map((b, i) => <li key={b.tx + i}><b>{whole(units(b.amount))}</b><span>{pct(units(b.amount))} of supply</span><time dateTime={new Date(b.at).toISOString()}>{new Date(b.at).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}</time><code>from {b.from.slice(0, 6)}…{b.from.slice(-4)}</code><a href={`${EXPLORER}/tx/${b.tx}`} target="_blank" rel="noreferrer">See it on chain</a></li>)}</ul></>}
         {!all && list.length > 8 && <button className="more" onClick={() => setAll(true)}>Show all {list.length}</button>}
         {hidden > 0 && <p className="none">Burns under 1,000 $SORI count in the total but aren’t listed.</p>}</section>
       <section className="bsec"><h2>Where the rest sits.</h2>
         <div className="bbar" aria-hidden="true">{parts.map(([k, n, col]) => n > 0 && <i key={k} style={{ flexGrow: n / TOKEN_START, background: col }} />)}</div>
-        <dl className="bleg">{parts.map(([k, n, col], i) => (i !== 2 || d.vault != null) && <div key={k}><dt><i style={{ background: col }} />{k}</dt><dd>{pct(n)}</dd></div>)}</dl></section></>}
+        <dl className="bleg">{parts.map(([k, n, col], i) => (i !== 2 || vault > 0) && <div key={k}><dt><i style={{ background: col }} />{k}</dt><dd>{pct(n)}</dd></div>)}</dl></section></>}
     </main>
   </div>
 }

@@ -23,7 +23,7 @@ function Token() {
   if (!TOKEN.ca || !TOKEN.pons) return null
   return <div className="sori"><b>$SORI</b>
     <button onClick={() => { void navigator.clipboard?.writeText(TOKEN.ca).then(() => { set(true); setTimeout(() => set(false), 1600) }) }} aria-label="Copy the $SORI contract address"><code><span className="wide">{TOKEN.ca}</span><span className="thin">{TOKEN.ca.slice(0, 6)}…{TOKEN.ca.slice(-4)}</span></code><span aria-live="polite">{ok ? 'Copied' : 'Copy'}</span></button>
-    <a href={TOKEN.pons} target="_blank" rel="noreferrer">Buy on Pons</a></div>
+    <a href={TOKEN.pons} target="_blank" rel="noreferrer">Buy on Pons</a><a href="/sori">See the burns</a></div>
 }
 
 /** The hero: the seal, huge and cropped in the corner, and the line. The seal turns a little as the page scrolls away. */
@@ -146,7 +146,7 @@ export function Landing() {
   useEffect(() => startMotion(root.current!, still), [])
   return <div className="landing" ref={root}>
     <header className="top"><a href="#" className="brand" aria-label="Sorien home"><Seal s={34} /><Wordmark h={20} /></a>
-      <nav><a href="#how">How it works</a><a href="#docs">Docs</a><a className="go small" href={APP_URL}>Trade alpha</a></nav></header>
+      <nav><a href="#how">How it works</a><a href="/sori">$SORI</a><a href="#docs">Docs</a><a className="go small" href={APP_URL}>Trade alpha</a></nav></header>
     <Hero />
     <div className="sheet"><How /><Quantum /><Agent /><Faq />
       <End /></div>

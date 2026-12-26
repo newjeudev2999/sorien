@@ -147,6 +147,7 @@ export function createMarket(cfg: MarketCfg, fetcher: typeof fetch = fetch, own?
     return { supply: at(0), held: who.map((_, i) => at(i + 1)) }
   }
   /** Every coin sent where nobody can reach it, newest first. The totals come from balances, so they hold even if the list is cut short. */
+  const listed = new Map<string, { key: string; at: number; full: boolean; list: Json[] }>()
   async function burns(a: string) {
     const who = [DEAD, ZERO, manager, ...(cfg.vault ? [cfg.vault.toLowerCase()] : [])]
     const totals = async () => {
@@ -156,10 +157,17 @@ export function createMarket(cfg: MarketCfg, fetcher: typeof fetch = fetch, own?
     }
     const sent = async (to: string) => {
       const out: Json[] = []; let next: Json | null = {}
-      for (let i = 0; i < 4 && next; i++) { const j: Json = await get(`${B}/addresses/${to}/token-transfers?${new URLSearchParams({ type: 'ERC-20', filter: 'to', token: a, ...Object.fromEntries(Object.entries(next).map(([k, v]) => [k, String(v)])) })}`, 30); out.push(...(j.items ?? [])); next = j.next_page_params ?? null }
+      for (let i = 0; i < 4 && next; i++) { const j: Json = await get(`${B}/addresses/${to}/token-transfers?${new URLSearchParams({ type: 'ERC-20', filter: 'to', token: a, ...Object.fromEntries(Object.entries(next).map(([k, v]) => [k, String(v)])) })}`, 3); out.push(...(j.items ?? [])); next = j.next_page_params ?? null }
       return out.filter(t => String(t.to?.hash).toLowerCase() === to && String(t.token?.address_hash ?? t.token?.address ?? a).toLowerCase() === a)
     }
-    const [t, list, token, coin] = await Promise.all([totals(), Promise.all([sent(DEAD), sent(ZERO)]).then(x => x.flat()).catch(() => null), get(`${B}/tokens/${a}`, 60).catch(() => null), byAddress([a]).then(x => x[0] ?? null).catch(() => null)])
+    // The totals are asked for every time. The list is only fetched again when they move, or while it does not yet add up to them.
+    const t = await totals(), gone = t.held[0] + t.held[1], key = `${t.supply}.${gone}`, had = listed.get(a)
+    const history = async () => {
+      if (had?.key === key && had.full && Date.now() - had.at < 300_000) return had.list
+      const list = (await Promise.all([sent(DEAD), sent(ZERO)])).flat(), sum = list.reduce((s, x) => s + BigInt(x.total?.value ?? 0), 0n)
+      listed.set(a, { key, at: Date.now(), full: sum >= gone, list }); return list
+    }
+    const [list, token, coin] = await Promise.all([history().catch(() => null), get(`${B}/tokens/${a}`, 60).catch(() => null), byAddress([a]).then(x => x[0] ?? null).catch(() => null)])
     return {
       supply: String(t.supply), dead: String(t.held[0] + t.held[1]), pool: String(t.held[2]), vault: cfg.vault && (t.sure || t.held[3] > 0n) ? String(t.held[3]) : undefined, holders: token ? Number(token.holders_count ?? token.holder_count ?? 0) || undefined : undefined,
       coin: coin && { priceUsd: coin.priceUsd, marketCapUsd: coin.marketCapUsd, liquidityUsd: coin.liquidityUsd, volume24hUsd: coin.volume24hUsd },
@@ -168,13 +176,13 @@ export function createMarket(cfg: MarketCfg, fetcher: typeof fetch = fetch, own?
   }
 
   /** Answers a market request, or returns null when the path is not one of ours. `ttl` is how long the answer may be reused. */
-  return async function market(path: string, q: URLSearchParams): Promise<{ status: number; body: unknown; ttl: number; to?: string } | null> {
+  return async function market(path: string, q: URLSearchParams): Promise<{ status: number; body: unknown; ttl: number; stale?: number; to?: string } | null> {
     const m = /^\/tokens(?:\/(0x[0-9a-fA-F]{40})(?:\/(trades|holders|candles|image|burns))?)?\/?$/.exec(path); if (!m) return null
     const a = m[1]?.toLowerCase()
     try {
       if (!a) return { status: 200, body: await tokens(q), ttl: 20 }
       if (m[2] === 'image') { const to = await picture(a); return to ? { status: 302, body: '', ttl: 604800, to: q.get('full') ? to : thumb(to) } : { status: 404, body: { error: 'No picture' }, ttl: 3600 } }
-      if (m[2] === 'burns') return { status: 200, body: await burns(a), ttl: 30 }
+      if (m[2] === 'burns') return { status: 200, body: await burns(a), ttl: 4, stale: 6 }
       if (m[2] === 'trades') return { status: 200, body: await trades(a), ttl: 12 }
       if (m[2] === 'candles') return { status: 200, body: await candles(a, q.get('interval') ?? '1m'), ttl: (q.get('interval') ?? '1m') === '1m' ? 30 : 120 }
       if (m[2] === 'holders') return { status: 200, body: await holders(a, Math.min(50, Number(q.get('limit')) || 10)), ttl: 30 }
