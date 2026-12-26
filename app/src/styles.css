@@ -817,3 +817,4 @@ html:not(.dark):not(.midnight) .app header :is(.tsearch,.viewsw,.bagnow,.streame
 html .app .side .trade.swap,html:not(.dark):not(.midnight) .app .side .trade.swap{background:#fff!important}
 :is(html.dark,html.midnight) .wallet :is(.w-coins button,.w-ferry){color:#f0e9ec}:is(html.dark,html.midnight) .wallet .two button:last-child{background:rgba(255,255,255,.1)!important;color:#f0e9ec}
 @supports(field-sizing:content){.app .side .howmuch input{field-sizing:content;width:auto!important;min-width:.6em}}
+.app .side .howmuch input{padding:0 .09em}
