@@ -259,8 +259,20 @@ class Store {
       if ((gone.has(n) ? this.chain.notes(v).length > 0 : this.chain.used(v)) && !this.bags.some(b => b.n === n)) { this.bags = [...this.bags, { n, name: this.nameFor(n) }].sort((a, b) => a.n - b.n); this.saveBags(); void this.refresh() }
     }
   }
+  /** Coins you hold that aren't in the list on screen. They are looked up by address, and remembered here so a balance never opens blank. */
+  private kept: Record<string, Coin> = disk.get<Record<string, Coin> | null>('kept', null) ?? {}
+  /** A coin by address, wherever it is known from. */
+  find(a: string): Coin | undefined { return [this.ours, this.coin, ...this.coins].find(c => c && same(c.address, a)) ?? this.kept[a.toLowerCase()] ?? undefined }
+  private keptAt = 0; private keptFor = ''
+  private async keepHeld() {
+    const held = [...new Set(Object.values(this.purse).flatMap(p => [...p.notes, ...p.pocket]).map(n => n.token.toLowerCase()))].filter(t => t !== ETH.toLowerCase()).sort(), key = held.join()
+    if (!held.length || (key === this.keptFor && Date.now() - this.keptAt < 20_000)) return
+    this.keptAt = Date.now(); this.keptFor = key; let any = false
+    for (let i = 0; i < held.length; i += 30) for (const c of await this.byAddress(held.slice(i, i + 30))) { this.kept[c.address.toLowerCase()] = c; any = true }
+    if (any) { disk.set('kept', Object.fromEntries(held.filter(t => this.kept[t]).map(t => [t, this.kept[t]]))); this.bump() } else this.keptFor = ''
+  }
   /** What one account is worth in ETH, coins at the last price this page has seen. */
-  worth(n: number) { const p = this.purse[n]; if (!p) return 0; let t = 0; for (const [a, b] of balances([...p.notes, ...p.pocket])) { const c = same(a, ETH) ? 1 : +([this.ours, this.coin, ...this.coins].find(c => c && same(c.address, a))?.price ?? 0); t += Number(b) / 1e18 * c } return t }
+  worth(n: number) { const p = this.purse[n]; if (!p) return 0; let t = 0; for (const [a, b] of balances([...p.notes, ...p.pocket])) { const c = same(a, ETH) ? 1 : +(this.find(a)?.price ?? 0); t += Number(b) / 1e18 * c } return t }
   /** What is running on each account, so nothing keeps trading unseen. */
   running(n: number) { const who = this.seed ? this.whoOf(n) : ''; return { plans: this.exits.filter(p => p.who === who && p.state === 'on').length, quiet: this.quiet?.who === who && this.quiet.state === 'on', agent: !!this.rulesOf(n)?.on } }
   /** ETH from the open account to another of yours. On chain it looks like any other private send. */
@@ -271,8 +283,8 @@ class Store {
   }) }
   async refresh() {
     if (!this.chain) return
-    try { this.info = await this.call('/info'); if (this.info!.nextFerry < Date.now()) void this.call('/sail').catch(() => {}) } catch { this.info = null }
-    this.bump()
+    // Asked for side by side, so a slow server never holds up the balance.
+    const info = (async () => { try { this.info = await this.call('/info'); if (this.info!.nextFerry < Date.now()) void this.call('/sail').catch(() => {}) } catch { this.info = null } this.bump() })()
     try {
       await this.chain.sync(); this.syncError = ''; this.misses = 0
       const seed = this.seed, bags = seed ? this.bags.map(b => ({ n: b.n, ...this.acct(b.n) })) : []
@@ -284,10 +296,10 @@ class Store {
         const free = (v: View) => this.chain!.notes(v).filter(n => !held.size || !held.has(String(nullifierOf(n, v.nullKey))))
         this.purse = Object.fromEntries(bags.map(a => [a.n, { notes: free(a.main.view), pocket: free(a.agent.view) }]))
       }
-      this.synced = true; for (const b of bags) if (!this.boxes[b.n]) void this.box(b.n).catch(() => {}); void this.findBags().catch(() => { this.looked = null })
+      this.synced = true; void this.keepHeld().catch(() => {}); for (const b of bags) if (!this.boxes[b.n]) void this.box(b.n).catch(() => {}); void this.findBags().catch(() => { this.looked = null })
     // One dropped request is normal, on a phone most of all. It only says so when the chain has been out of reach for a while.
     } catch { if (++this.misses >= 4) this.syncError = 'Can’t reach Robinhood Chain right now. Your money is safe, and this keeps trying.' }
-    this.bump()
+    this.bump(); await info
   }
   balance(token: Hex, notes = this.notes) { for (const [t, b] of balances(notes)) if (same(t, token)) return b; return 0n }
 
@@ -322,7 +334,8 @@ class Store {
   forget() {
     session.set(null); this.hasPasskey = false; try { localStorage.removeItem('sorien.passkey') } catch { /* private mode */ }
     this.seed = null; this.purse = {}; this.books = {}; this.plans = {}; this.logs = {}; this.quiet = null; this.exits = []; this.allTickets = []
-    for (const k of ['seed', 'quiet', 'exits', 'tickets', 'bags', 'bag']) disk.set(k, null)
+    for (const k of ['seed', 'quiet', 'exits', 'tickets', 'bags', 'bag', 'kept']) disk.set(k, null)
+    this.kept = {}
     for (let n = 0; n < MAX_BAGS; n++) for (const k of ['rules', 'log', 'box', 'basis']) disk.set(own(k, n), null)
     this.bags = [{ n: 0, name: 'Main' }]; this.bag = 0; this.opened = false; this.bump()
   }
