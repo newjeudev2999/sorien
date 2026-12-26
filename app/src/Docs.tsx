@@ -52,6 +52,7 @@ const DOCS: [id: string, title: string, body: (c?: Contracts) => React.ReactNode
     <p>A target only sells when you'd really get that much back after fees. A stop needs two readings in a row, so one odd trade can't set it off. In a fast crash you can still get less than your stop price.</p>
     <p>It runs in your browser, so the tab has to stay open. If it's closed, nothing sells, and that includes your stop loss. When you come back and the price has passed one of your lines, it asks before it sells.</p></>],
   ['agent', 'The agent', () => <>
+    <p>The agent is locked while we rebuild it. This is how it works when it's on.</p>
     <p>You can move some ETH into a pocket and let an auto-trader work it. Its key can buy and sell. The proof itself stops it from withdrawing or sending your money anywhere.</p>
     <p>It isn't an AI yet. Today it follows rules you set, like buying a dip, and it runs while the tab is open.</p></>],
   ['owner', 'What we can and can\'t do', () => <>
