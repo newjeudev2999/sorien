@@ -49,6 +49,8 @@ const disk = {
   get<T>(k: string, d: T): T { try { const v = localStorage.getItem('sorien.' + k); return v ? unjson(v) : d } catch { return d } },
   set(k: string, v: unknown) { try { localStorage.setItem('sorien.' + k, json(v)) } catch { /* private mode */ } },
 }
+/** What a trade brought in and what went out for it. */
+export type Moved = { got: bigint; paid: bigint }
 /** One of the accounts behind a passkey. `n` picks its keys and never changes. The name stays on this device. */
 export type Bag = { n: number; name: string }
 export const MAX_BAGS = 10
@@ -335,7 +337,7 @@ class Store {
     w.postMessage(input)
   })
   private async submit(signer: Signer, token: Hex, action: Action, path: '/relay' | '/board', say: (s: string) => void, all = false) {
-    say('Syncing'); await this.refresh()
+    say('Getting ready'); await this.refresh()
     if (!this.info) throw new Error('The relayer is not answering. Your balance is safe, try again in a minute.')
     const fee = path === '/board' ? this.info.fees.ride : this.info.fees.trade
     const notes = this.notesOf(signer)
@@ -344,9 +346,9 @@ class Store {
     if (all) { if (sum <= fee) throw new Error('What is left is less than the network fee'); action = { ...action, amount: sum - fee } }
     const inputs = all ? top : pickNotes(notes, token, action.amount + (same(token, ETH) ? fee : 0n))
     if (!inputs) throw new Error('Not enough in your shielded balance, counting the network fee')
-    say('Making the proof on your device')
+    say('Making it private')
     const { proof, ext } = await prove({ chainId: this.cfg.chainId, vault: this.cfg.contracts!.vault, signer, tree: this.chain!.tree, token, inputs, action, relayer: this.info.relayer, relayFee: fee }, this.prover)
-    say(path === '/board' ? 'Boarding' : 'Sending')
+    say('Almost there')
     const r = await this.call(path, { proof, ext }); return { r, nullifiers: proof.nullifiers.map(String) }
   }
   /** The vault spends two pieces of a balance at a time. Joins small pieces first when one action needs more. */
@@ -354,14 +356,14 @@ class Store {
     for (let i = 0; i < 12; i++) {
       const notes = this.notesOf(signer).filter(n => same(n.token, ETH)).sort((a, b) => (a.amount > b.amount ? -1 : 1))
       if (pickNotes(notes, ETH, need) || notes.length < 3 || notes.reduce((t, n) => t + n.amount, 0n) < need) return
-      say('Joining small pieces of your balance')
+      say('Getting ready')
       await this.submit(signer, ETH, { kind: 'send', amount: 0n, to: signer.view }, '/relay', () => {}, true); await this.settle()
     }
   }
   private async settle() { const n = this.chain!.tree.size; for (let i = 0; i < 20; i++) { await this.refresh(); if (this.chain!.tree.size > n) return; await sleep(600) } }
   private run = async <T,>(f: (say: (s: string) => void) => Promise<T>): Promise<T> => {
     if (this.step) throw new Error('Wait for the current action to finish')
-    const say = (s: string) => { this.step = s; this.bump() }; say('Starting')
+    const say = (s: string) => { this.step = s; this.bump() }; say('Getting ready')
     try { return await f(say) } finally { this.step = ''; this.bump() }
   }
   fee(x: bigint) { return (x * (this.info?.feeBps ?? 50n)) / 10_000n }
@@ -392,6 +394,7 @@ class Store {
     if (buy && isFake(coin)) throw new Error(FAKE)
     const k = coin.address.toLowerCase(), c0 = this.bal(n, coin.address), h0 = this.bal(n, ETH)
     try { await this.swap(this.acct(n).main.owner, coin.address, buy, amount, slip, say) } finally { this.record(k, this.bal(n, coin.address) - c0, this.bal(n, ETH) - h0, n) }
+    const dc = this.bal(n, coin.address) - c0, de = this.bal(n, ETH) - h0; return (buy ? { got: dc, paid: amount } : { got: de, paid: -dc }) as Moved
   })
   /** Updates what a coin cost you from how the balances moved. A sell takes its share of the cost and books the rest as profit or loss. */
   private record(k: string, dCoin: bigint, dEth: bigint, n: number) {
@@ -425,7 +428,7 @@ class Store {
     for (let i = 0; i < 30; i++) {
       const fee = this.info?.fees.trade ?? 0n, n = this.notesOf(me).filter(n => same(n.token, ETH)).map(n => n.amount).sort((a, b) => (a > b ? -1 : 1))
       if (!(n[2] > fee)) break
-      say('Joining small pieces of your balance'); await this.submit(me, ETH, { kind: 'send', amount: 0n, to: me.view }, '/relay', () => {}, true); await this.settle()
+      say('Getting ready'); await this.submit(me, ETH, { kind: 'send', amount: 0n, to: me.view }, '/relay', () => {}, true); await this.settle()
     }
     await this.submit(me, ETH, { kind: 'withdraw', amount: 0n, recipient }, '/relay', say, true); await this.settle()
   })
