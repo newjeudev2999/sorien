@@ -156,7 +156,7 @@ function Chart({ coin }: { coin: Coin }) {
     const p0 = +coin.price * M > 0 ? +coin.price * M : 1, dp = p0 >= 1 ? 2 : Math.min(14, Math.floor(-Math.log10(p0)) + 3)
     const ch = createChart(el, {
       autoSize: true,
-      layout: { background: { type: ColorType.Solid, color: 'transparent' }, textColor: mn ? '#7d879e' : dk ? '#8f7f87' : '#9a8a92', fontFamily: 'Geist Variable', fontSize: 11, attributionLogo: false },
+      layout: { background: { type: ColorType.Solid, color: 'transparent' }, textColor: mn ? '#7d879e' : dk ? '#8f7f87' : '#9a8a92', fontFamily: "'Sorien Text','Geist Variable'", fontSize: 12, attributionLogo: false },
       grid: { vertLines: { visible: false }, horzLines: { color: inkA(.05) } },
       crosshair: { mode: CrosshairMode.Normal, vertLine: { color: inkA(.22), width: 1, style: LineStyle.Dashed, labelBackgroundColor: mn ? '#26304a' : dk ? '#3a2b32' : '#1a0f14' }, horzLine: { color: inkA(.22), width: 1, style: LineStyle.Dashed, labelBackgroundColor: mn ? '#26304a' : dk ? '#3a2b32' : '#1a0f14' } },
       rightPriceScale: { borderVisible: false, scaleMargins: { top: .1, bottom: .24 } },
