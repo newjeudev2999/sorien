@@ -13,7 +13,7 @@ const env = (...names: string[]) => names.map(n => process.env[n]?.trim()).find(
 const ending = (...ends: string[]) => Object.keys(process.env).filter(k => ends.some(e => k.endsWith(e))).map(k => process.env[k]?.trim()).find(Boolean)
 const kvUrl = ending('KV_REST_API_URL', 'REDIS_REST_URL'), kvToken = ending('KV_REST_API_TOKEN', 'REDIS_REST_TOKEN')
 const feed = createChainFeed({ rpc: cfg.rpc, manager: cfg.manager, poolId: t => poolIdOf(t, cfg.launchHook), kv: kvUrl && kvToken ? { url: kvUrl, token: kvToken } : undefined })
-const market = createMarket({ manager: cfg.manager, launchHook: cfg.launchHook, geckoKey: env('COINGECKO_DEMO_KEY', 'COINGECKO_API_KEY') }, fetch, feed)
+const market = createMarket({ manager: cfg.manager, launchHook: cfg.launchHook, rpc: cfg.rpc, vault: cfg.contracts?.vault, geckoKey: env('COINGECKO_DEMO_KEY', 'COINGECKO_API_KEY') }, fetch, feed)
 let missing: string[] = []
 let relayer: ReturnType<typeof createRelayer> | null = null
 function start() {

@@ -3,7 +3,7 @@
 // Nothing here touches the vault. It only reads public data and shapes it for the app.
 import { encodeAbiParameters, keccak256, type Hex } from 'viem'
 
-export type MarketCfg = { manager: string; launchHook: string; network?: string; dex?: string; explorer?: string; geckoKey?: string }
+export type MarketCfg = { manager: string; launchHook: string; network?: string; dex?: string; explorer?: string; rpc?: string; vault?: string; geckoKey?: string }
 type Json = Record<string, any>
 const G = 'https://api.geckoterminal.com/api/v2', K = 'https://api.coingecko.com/api/v3/onchain'
 const ZERO = '0x0000000000000000000000000000000000000000', DEAD = '0x000000000000000000000000000000000000dead'
@@ -139,13 +139,42 @@ export function createMarket(cfg: MarketCfg, fetcher: typeof fetch = fetch, own?
     return { address: a, holders: Number(token.holders_count ?? token.holder_count ?? 0), supply: String(token.total_supply ?? '0'), burned: String(h?.burned ?? 0n), ...o }
   }
 
+  /** Reads balances and the supply straight from the chain, all in one request. */
+  async function onChain(a: string, who: string[]) {
+    const call = (id: number, data: string) => ({ jsonrpc: '2.0', id, method: 'eth_call', params: [{ to: a, data }, 'latest'] })
+    const r = await fetcher(cfg.rpc!, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify([call(0, '0x18160ddd'), ...who.map((w, i) => call(i + 1, '0x70a08231' + w.slice(2).padStart(64, '0')))]) })
+    const j = await r.json() as Json[], at = (i: number) => { const x = j.find(q => q.id === i)?.result; if (!/^0x[0-9a-f]+$/i.test(x ?? '')) throw new Error('The chain did not answer'); return BigInt(x) }
+    return { supply: at(0), held: who.map((_, i) => at(i + 1)) }
+  }
+  /** Every coin sent where nobody can reach it, newest first. The totals come from balances, so they hold even if the list is cut short. */
+  async function burns(a: string) {
+    const who = [DEAD, ZERO, manager, ...(cfg.vault ? [cfg.vault.toLowerCase()] : [])]
+    const totals = async () => {
+      if (cfg.rpc) try { return { ...await onChain(a, who), sure: true } } catch { /* the explorer knows too */ }
+      const j = await get(`${B}/tokens/${a}/holders`, 30), items = (j.items ?? []) as Json[]; if (!items[0]?.token?.total_supply) throw new Error('No supply')
+      return { sure: false, supply: BigInt(items[0].token.total_supply), held: who.map(w => items.filter(h => String(h.address?.hash).toLowerCase() === w).reduce((s, h) => s + BigInt(h.value ?? 0), 0n)) }
+    }
+    const sent = async (to: string) => {
+      const out: Json[] = []; let next: Json | null = {}
+      for (let i = 0; i < 4 && next; i++) { const j: Json = await get(`${B}/addresses/${to}/token-transfers?${new URLSearchParams({ type: 'ERC-20', filter: 'to', token: a, ...Object.fromEntries(Object.entries(next).map(([k, v]) => [k, String(v)])) })}`, 30); out.push(...(j.items ?? [])); next = j.next_page_params ?? null }
+      return out.filter(t => String(t.to?.hash).toLowerCase() === to && String(t.token?.address_hash ?? t.token?.address ?? a).toLowerCase() === a)
+    }
+    const [t, list, token, coin] = await Promise.all([totals(), Promise.all([sent(DEAD), sent(ZERO)]).then(x => x.flat()).catch(() => null), get(`${B}/tokens/${a}`, 60).catch(() => null), byAddress([a]).then(x => x[0] ?? null).catch(() => null)])
+    return {
+      supply: String(t.supply), dead: String(t.held[0] + t.held[1]), pool: String(t.held[2]), vault: cfg.vault && (t.sure || t.held[3] > 0n) ? String(t.held[3]) : undefined, holders: token ? Number(token.holders_count ?? token.holder_count ?? 0) || undefined : undefined,
+      coin: coin && { priceUsd: coin.priceUsd, marketCapUsd: coin.marketCapUsd, liquidityUsd: coin.liquidityUsd, volume24hUsd: coin.volume24hUsd },
+      burns: list && list.map(x => ({ amount: String(x.total?.value ?? '0'), from: String(x.from?.hash ?? '').toLowerCase(), at: Date.parse(x.timestamp), tx: String(x.transaction_hash ?? x.tx_hash ?? '') })).filter(x => /^\d+$/.test(x.amount) && x.amount !== '0').sort((x, y) => y.at - x.at),
+    }
+  }
+
   /** Answers a market request, or returns null when the path is not one of ours. `ttl` is how long the answer may be reused. */
   return async function market(path: string, q: URLSearchParams): Promise<{ status: number; body: unknown; ttl: number; to?: string } | null> {
-    const m = /^\/tokens(?:\/(0x[0-9a-fA-F]{40})(?:\/(trades|holders|candles|image))?)?\/?$/.exec(path); if (!m) return null
+    const m = /^\/tokens(?:\/(0x[0-9a-fA-F]{40})(?:\/(trades|holders|candles|image|burns))?)?\/?$/.exec(path); if (!m) return null
     const a = m[1]?.toLowerCase()
     try {
       if (!a) return { status: 200, body: await tokens(q), ttl: 20 }
       if (m[2] === 'image') { const to = await picture(a); return to ? { status: 302, body: '', ttl: 604800, to: q.get('full') ? to : thumb(to) } : { status: 404, body: { error: 'No picture' }, ttl: 3600 } }
+      if (m[2] === 'burns') return { status: 200, body: await burns(a), ttl: 30 }
       if (m[2] === 'trades') return { status: 200, body: await trades(a), ttl: 12 }
       if (m[2] === 'candles') return { status: 200, body: await candles(a, q.get('interval') ?? '1m'), ttl: (q.get('interval') ?? '1m') === '1m' ? 30 : 120 }
       if (m[2] === 'holders') return { status: 200, body: await holders(a, Math.min(50, Number(q.get('limit')) || 10)), ttl: 30 }
