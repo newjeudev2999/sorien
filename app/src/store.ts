@@ -190,6 +190,14 @@ class Store {
       this.swaps.set(id, t); return t
     }))
   }
+  /** Every swap in these coins' pools since a block, in one read. The first read reaches back about 40 minutes. */
+  async swapsOf(coins: Hex[], from?: bigint) {
+    const { manager, launchHook } = this.cfg; if (!manager || !launchHook || !coins.length) return { next: from, list: [] }
+    const head = await this.pub.getBlockNumber({ cacheTime: 0 }), back = (n: bigint) => (head > n ? head - n : 1n), start = from == null || head - from > 18_000n ? back(18_000n) : from
+    if (start > head) return { next: start, list: [] }
+    const ids = new Map(coins.map(c => [poolId(c, launchHook), c.toLowerCase()])), logs = await this.pub.getLogs({ address: manager, event: swapEvent, args: { id: [...ids.keys()] }, fromBlock: start, toBlock: head })
+    return { next: head + 1n, list: logs.map(l => { const eth = Number(l.args.amount0 ?? 0n) / 1e18, at = Number((l as { blockTimestamp?: bigint | string }).blockTimestamp ?? 0); return { id: `${l.transactionHash}.${l.logIndex}`, token: ids.get(l.args.id!)!, isBuy: eth < 0, eth: Math.abs(eth), t: at ? at * 1000 : Date.now() } }) }
+  }
   async holders(a: Hex): Promise<Holder[]> { const r = await this.feed(`/tokens/${a.toLowerCase()}/holders?limit=10`); if (!r.ok) throw new Error(); return ((await r.json()).holders ?? []) as Holder[] }
   get vaultAddrs() { const c = this.cfg?.contracts; return c ? [c.vault, c.adapter, c.gate, this.info?.relayer].filter(Boolean).map(x => String(x).toLowerCase()) : [] }
   async candles(a: Hex, interval: string): Promise<Candle[]> {
@@ -230,6 +238,8 @@ class Store {
   bagName(n: number) { return this.bags.find(b => b.n === n)?.name ?? this.nameFor(n) }
   /** Which of your accounts an order belongs to, or -1 if it isn't yours. */
   private bagOf(who: string) { return this.seed ? this.bags.find(b => this.whoOf(b.n) === who)?.n ?? -1 : -1 }
+  /** Sixteen numbers that draw an account's card. They come from the secret key through a hash, so the picture can't be matched to an address. */
+  face(n: number) { const h = keccak256(toHex(`sorien.card.${this.seed}.${n}`)); return Array.from({ length: 16 }, (_, i) => parseInt(h.slice(2 + i * 2, 4 + i * 2), 16)) }
   useBag = (n: number) => { if (n === this.bag || !this.bags.some(b => b.n === n)) return; this.bag = n; disk.set('bag', n); this.bump() }
   addBag = (name = '') => {
     let n = 1; while (this.bags.some(b => b.n === n)) n++

@@ -293,26 +293,100 @@ function Changes({ coin }: { coin: Coin }) {
 
 const age = (t?: number) => (t ? ago(t) : '')
 /** Three live columns: what just launched, what is heating up this hour, and what traded most today. */
-function Pulse({ open }: { open: (c: Coin) => void }) {
-  const s = useStore(), [cols, setCols] = useState<Coin[][]>([[], [], []]), [quick] = useState(quickPref.get), qa = useAction()
+type Beat = { id: string; a: string; buy: boolean; usd: number; t: number }
+type Body = { x: number; y: number; vx: number; vy: number; r: number; ph: number }
+const still = () => matchMedia('(prefers-reduced-motion:reduce)').matches
+/** Coins floating in water. The more money a coin trades, the bigger it is. They push each other aside, and a trade nudges the coin it happened to. */
+function Tank({ coins, span, hits, at, pick }: { coins: Coin[]; span: 6 | 24; hits: Beat[]; at?: string; pick: (c: Coin) => void }) {
+  const box = useRef<HTMLDivElement>(null), els = useRef(new Map<string, HTMLElement>()), bodies = useRef(new Map<string, Body>()), [dim, setDim] = useState({ w: 0, h: 0 }), nudged = useRef(new Set<string>())
+  useEffect(() => { const o = new ResizeObserver(([e]) => setDim({ w: e.contentRect.width, h: e.contentRect.height })); o.observe(box.current!); return () => o.disconnect() }, [])
+  const shown = useMemo(() => {
+    const v = (c: Coin) => (span === 6 ? c.volume6hUsd : c.volume24hUsd) || 0, all = coins.filter(c => !isFake(c)).sort((x, y) => v(y) - v(x)), most = dim.w < 560 ? 9 : dim.w < 860 ? 13 : 17
+    const top = all.slice(0, most), us = all.find(isOurs); if (us && !top.includes(us)) top[top.length - 1] = us
+    return top.map(c => ({ c, v: v(c) }))
+  }, [coins, span, dim.w])
+  /** Sizes that together fill a bit under half of the water. */
+  const size = useMemo(() => {
+    const { w, h } = dim, raw = shown.map(x => Math.max(x.v, 1) ** .3), lo = w < 560 ? 30 : 37, hi = Math.min(w, h) * .25; let k = 1
+    if (w && raw.length) for (let i = 0; i < 24; i++) { const area = raw.reduce((t, r) => t + Math.PI * Math.min(hi, Math.max(lo, r * k)) ** 2, 0); k *= Math.sqrt((w * h * .45) / area) ** .7 }
+    return new Map(shown.map((x, i) => [x.c.address as string, Math.min(hi, Math.max(lo, raw[i] * k))]))
+  }, [shown, dim])
+  const now = useRef({ size, dim }); now.current = { size, dim }
+  const step = (t: number, grow = .07) => {
+    const { size, dim: { w, h } } = now.current, m = bodies.current, bs: [string, Body][] = []
+    for (const a of m.keys()) if (!size.has(a)) m.delete(a)
+    let i = 0; for (const [a, r] of size) { let b = m.get(a); if (!b) m.set(a, b = { x: w * (.5 + .36 * Math.cos(i * 2.4)), y: -r, vx: 0, vy: 0, r, ph: i * 1.7 }); b.r += (r - b.r) * grow; bs.push([a, b]); i++ }
+    for (const [, b] of bs) {
+      b.vx = (b.vx + (w / 2 - b.x) * .00016 + Math.sin(t * .0004 + b.ph) * .011) * .955; b.vy = (b.vy + (h / 2 - b.y) * .0007 + Math.cos(t * .0005 + b.ph * 1.3) * .011) * .955
+      b.x += b.vx; b.y += b.vy
+    }
+    for (let q = 0; q < 2; q++) for (let i = 0; i < bs.length; i++) for (let j = i + 1; j < bs.length; j++) {
+      const a = bs[i][1], b = bs[j][1], dx = b.x - a.x || .01, dy = b.y - a.y, d = Math.hypot(dx, dy), over = a.r + b.r + 7 - d; if (over <= 0) continue
+      const ma = a.r * a.r, mb = b.r * b.r, nx = dx / d, ny = dy / d, f = over * .32
+      a.x -= nx * f * mb / (ma + mb); a.y -= ny * f * mb / (ma + mb); b.x += nx * f * ma / (ma + mb); b.y += ny * f * ma / (ma + mb)
+    }
+    for (const [, b] of bs) { b.x = Math.max(b.r + 8, Math.min(w - b.r - 8, b.x)); b.y = Math.min(h - b.r - 8, b.y); if (b.y < b.r + 6) b.y += (b.r + 6 - b.y) * .08 }
+  }
+  const paint = () => { for (const [a, b] of bodies.current) { const e = els.current.get(a); if (!e) continue; e.style.transform = `translate(${(b.x - b.r).toFixed(2)}px,${(b.y - b.r).toFixed(2)}px)`; const r = b.r.toFixed(1); if (e.dataset.r !== r) { e.dataset.r = r; e.style.setProperty('--r', r + 'px') } } }
+  const ready = dim.w > 0 && shown.length > 0
+  useEffect(() => {
+    if (!ready) return
+    if (!bodies.current.size) for (let i = 0; i < 700; i++) step(i * 16, 1)
+    paint(); if (still()) return
+    let id = 0, last = 0; const f = (t: number) => { id = requestAnimationFrame(f); if (t - last < 15) return; last = t; step(t); paint() }; id = requestAnimationFrame(f); return () => cancelAnimationFrame(id)
+  }, [ready])
+  useEffect(() => { if (ready && still()) { for (let i = 0; i < 400; i++) step(0, 1); paint() } }, [size])
+  useEffect(() => { for (const x of hits) { if (nudged.current.has(x.id)) continue; nudged.current.add(x.id); const b = bodies.current.get(x.a); if (b) b.vy += x.buy ? -1.5 : 1.5 } if (nudged.current.size > 500) nudged.current = new Set(hits.map(x => x.id)) }, [hits])
+  return <div className="t-sea" ref={box}>{dim.w > 0 && shown.map(({ c, v }) => { const mine = hits.filter(x => x.a === c.address).slice(-2), up = (c.change24hPct ?? 0) >= 0
+    return <button key={c.address} ref={e => { if (e) els.current.set(c.address, e); else els.current.delete(c.address) }} className={`bub ${up ? 'up' : 'down'}`} aria-pressed={!!at && same(at, c.address)} title={`${c.name}: ${usd(v)} traded in ${span} hours`}
+      aria-label={`${c.symbol}, ${usd(v)} traded in ${span} hours, ${(c.change24hPct ?? 0).toFixed(1)}% today`} style={{ '--f': Math.min(.25, 2.2 / Math.max(4, c.symbol.length)) } as React.CSSProperties} onClick={() => pick(c)}>
+      {mine.map(x => <i key={x.id} className={x.buy ? 'rip b' : 'rip s'} />)}<Pic c={c} /><b>{c.symbol}</b>{c.change24hPct != null && <em>{c.change24hPct >= 0 ? '+' : ''}{Math.abs(c.change24hPct) >= 100 ? c.change24hPct.toFixed(0) : c.change24hPct.toFixed(1)}%</em>}
+      {mine.map(x => <strong key={x.id} className={x.buy ? 'mp b' : 'mp s'}>{x.buy ? '+' : '−'}{cash(x.usd)}</strong>)}</button> })}</div>
+}
+const cash = (n: number) => (n >= 1e4 ? `$${(n / 1e3).toFixed(1)}K` : n >= 10 ? `$${Math.round(n).toLocaleString('en-US')}` : `$${n.toFixed(2)}`)
+
+function Pulse({ pick, open }: { pick: (c: Coin) => void; open: () => void }) {
+  const s = useStore(), [coins, setCoins] = useState<Coin[]>([]), [fresh, setFresh] = useState<Coin[]>([]), [span, setSpan] = useState<6 | 24>(6), [tape, setTape] = useState<Beat[]>([]), [hits, setHits] = useState<Beat[]>([]), [ok, setOk] = useState(true), [, tick] = useState(0)
   useEffect(() => {
     let live = true
     const f = async () => {
       if (document.hidden) return
-      try {
-        const [a, b, c] = await Promise.all([store.list('new', 30), store.list('hot', 30), store.list('volume', 30)])
-        if (live) setCols([a, b, c])
-      } catch { /* the next tick tries again */ }
+      const [a, b, n] = await Promise.all([store.list('trending', 30), store.list('volume', 30), store.list('new', 30)].map(p => p.catch(() => null))); if (!live) return
+      if (a || b) setCoins([...new Map([...(b ?? []), ...(a ?? []), ...(store.ours ? [store.ours] : [])].map(c => [c.address, c])).values()])
+      if (n) setFresh([...n].sort((x, y) => (y.launchedAt ?? 0) - (x.launchedAt ?? 0)).slice(0, 5))
     }
-    void f(); const t = setInterval(f, 10_000); return () => { live = false; clearInterval(t) }
+    void f(); const t = setInterval(f, 10_000), u = setInterval(() => tick(x => x + 1), 1000); return () => { live = false; clearInterval(t); clearInterval(u) }
   }, [])
-  const card = (c: Coin) => { return <li key={c.address}><button className="pc" onClick={() => open(c)}>
-      <Pic c={c} /><span className="pn"><b>{c.symbol}<Badge c={c} /></b><small>{c.name}</small></span><span className="pa">{age(c.launchedAt)}</span>
-      <span className="pm"><span>Mcap <b>{usd(c.marketCapUsd)}</b></span><span>Vol 1h <b>{usd(c.volume1hUsd ?? 0)}</b></span><span>Traders 1h <b>{c.traders1h ?? 0}</b></span></span></button>
-      {s.seed && !isFake(c) && <button className="qb pq" disabled={!!s.step || !toWei(quick)} aria-label={`Quick buy ${c.symbol}`} onClick={() => { void qa.go(() => store.quick(c, toWei(quick)), `Bought ${c.symbol} with ${quick} ETH.`) }}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M13 3 5 14h6l-1 7 8-11h-6l1-7Z" /></svg>{quick}</button>}</li> }
-  return <section className="pulse" aria-label="Pulse">{qa.say}
-    {(['Just launched', 'Heating up', 'Most traded'] as const).map((h, i) => <div key={h} className="pcol"><h4>{h}<small><i className="dot" />live</small></h4>
-      {cols[i].length ? <ul>{cols[i].map(card)}</ul> : <p className="empty">Watching for coins</p>}</div>)}
+  // Every trade in the coins on screen, read from the chain itself every two seconds and let out one after another.
+  const known = useMemo(() => new Map([...fresh, ...coins].filter(c => !isFake(c)).map(c => [c.address.toLowerCase(), c])), [coins, fresh]), ref = useRef(known); ref.current = known
+  const some = known.size > 0
+  useEffect(() => {
+    if (!some) return
+    let live = true, next: bigint | undefined, first = true, misses = 0; const waits = new Set<ReturnType<typeof setTimeout>>(), seen = new Set<string>()
+    const later = (f: () => void, ms: number) => { const t = setTimeout(() => { waits.delete(t); if (live) f() }, ms); waits.add(t) }
+    const loop = async () => {
+      if (!document.hidden) try {
+        const r = await store.swapsOf([...ref.current.keys()] as Hex[], next); if (!live) return
+        next = r.next; misses = 0; setOk(true)
+        const got = r.list.filter(x => !seen.has(x.id)).map(x => { const c = ref.current.get(x.token); return { id: x.id, a: c?.address ?? x.token, buy: x.isBuy, usd: x.eth * (c?.quote?.usd ?? 0), t: x.t } }).filter(x => x.usd >= .01); for (const x of got) seen.add(x.id)
+        const add = (xs: Beat[]) => setTape(o => [...xs, ...o].slice(0, 150))
+        if (first || got.length > 40) add(got.reverse()); else got.forEach((x, i) => later(() => { add([x]); setHits(h => [...h, x]); later(() => setHits(h => h.filter(y => y.id !== x.id)), 2600) }, i * Math.min(500, 1900 / got.length)))
+        first = false
+      } catch { if (++misses > 3) setOk(false) }
+      later(() => void loop(), 2000)
+    }
+    void loop(); return () => { live = false; waits.forEach(clearTimeout) }
+  }, [some])
+  const recent = tape.filter(x => x.t > Date.now() - 60_000).length, c = s.coin, by = (a: string) => known.get(a.toLowerCase())
+  return <section className="pulse" aria-label="Pulse">
+    <div className="tank"><div className="t-water" aria-hidden="true"><svg viewBox="0 0 1200 24" preserveAspectRatio="none"><path d="M0 12q50-14 100 0t100 0 100 0 100 0 100 0 100 0 100 0 100 0 100 0 100 0 100 0 100 0v14H0z" /></svg></div>
+      <header><h2>Pulse</h2><p className={ok ? '' : 'off'}><i />{!ok ? 'Reconnecting' : recent ? `${recent} ${recent === 1 ? 'trade' : 'trades'} in the last minute` : tape[0] ? `Last trade ${ago(tape[0].t)} ago` : 'Listening for trades'}</p>
+        <div className="t-span" role="group" aria-label="Bubble size"><span>Bigger bubble, more traded</span>{([6, 24] as const).map(h => <button key={h} aria-pressed={span === h} onClick={() => setSpan(h)}>{h}h</button>)}</div></header>
+      <Tank coins={coins} span={span} hits={hits} at={c?.address} pick={pick} />
+      {!coins.length && <p className="empty">Filling the tank</p>}
+      {c && <div className="t-now"><Pic c={c} /><b>{c.symbol}</b><span>{price(c.priceUsd)}</span><button onClick={open}>Open chart</button></div>}</div>
+    <aside className="t-tape"><h3>Live trades</h3>{tape.length ? <ul>{tape.slice(0, 40).map(x => { const k = by(x.a); return k && <li key={x.id} className={x.buy ? 'b' : 's'}><button onClick={() => pick(k)}><Pic c={k} /><span><b>{k.symbol}</b><small>{x.buy ? 'Bought' : 'Sold'}</small></span><em>{cash(x.usd)}</em><time>{Date.now() - x.t < 3000 ? 'now' : ago(x.t)}</time></button></li> })}</ul> : <p className="empty">Trades show up here as they happen</p>}</aside>
+    <div className="t-new"><h3>Just launched</h3><ul>{fresh.map(x => <li key={x.address}><button onClick={() => pick(x)}><Pic c={x} /><span><b>{x.symbol}<Badge c={x} /></b><small>{usd(x.marketCapUsd)} cap</small></span><time>{age(x.launchedAt)}</time></button></li>)}</ul></div>
   </section>
 }
 
@@ -681,31 +755,41 @@ function Switcher({ go }: { go: (t: (typeof TABS)[number]) => void }) {
   </div>
 }
 /** Names, moving ETH between your own accounts, and taking an empty one off the list. */
-function Bags() {
-  const s = useStore(), a = useAction(), others = s.bags.filter(b => b.n !== s.bag), [to, setTo] = useState(others[0]?.n ?? 0), [v, setV] = useState('0.05'), w = toWei(v), [name, setName] = useState(s.bagName(s.bag)), dest = others.some(b => b.n === to) ? to : others[0]?.n
-  const fee = s.info?.fees.trade ?? 0n, most = s.balance(ETH) - fee, short_ = w > most
-  return <><h3>This account</h3>
-    <form className="field" onSubmit={e => { e.preventDefault(); store.nameBag(s.bag, name) }}><span>Name, only on this device</span><span className="in"><input maxLength={20} value={name} aria-label="Account name" onChange={e => setName(e.target.value)} /><button type="submit" className="save" disabled={name.trim() === s.bagName(s.bag)}>Save</button></span></form>
-    {others.length > 0 ? <><h3>Move ETH from {s.bagName(s.bag)}</h3><p className="note">It travels as a private send, so the chain doesn't show that both accounts are yours.</p>
-      <div className="chips picks" role="group" aria-label="Move to">{others.map(b => <button key={b.n} aria-pressed={b.n === dest} onClick={() => setTo(b.n)}><i data-n={b.n % 5} aria-hidden="true" />{b.name}</button>)}</div>
-      <label className="field"><span>Amount, plus {num(Number(formatEther(fee)))} ETH network fee</span><span className="in"><input inputMode="decimal" value={v} onChange={e => setV(e.target.value)} /><b>ETH</b></span></label>
-      <button className="go" disabled={!!s.step || !w || short_ || dest == null} onClick={() => a.go(() => store.moveTo(dest!, w), `Moved to ${s.bagName(dest!)}.`)}>{s.step ? <Busy k="send">Moving</Busy> : w && short_ ? 'Not enough ETH' : `Move to ${s.bagName(dest!)}`}</button></>
-      : <p className="note">Tap the account name at the top to add another. Each one has its own balance, its own profit and loss and its own orders, all behind this passkey.</p>}{a.say}
-    {s.bag > 0 && <button className="quiet" onClick={() => a.go(() => store.dropBag(s.bag), '')}>Take {s.bagName(s.bag)} off the list</button>}</>
+const DO: Record<string, ReactNode> = { move: <path d="M4 9h13l-4-4M20 15H7l4 4" />, send: <path d="M20 4 3 11l7 3 3 7z" />, recv: <path d="M12 4v11m0 0-4-4m4 4 4-4M5 20h14" />, new: <path d="M12 5v14M5 12h14" /> }
+/** One account as a glass card. The ribs come from the account's own key, so every account looks different and looks the same on every device. */
+function Card({ n, name, bal, front, more, children }: { n: number; name: string; bal: string; front?: boolean; more?: ReactNode; children?: ReactNode }) {
+  const s = useStore(), ribs = useMemo(() => store.face(n), [n, s.seed])
+  const inner = <><span className="rb" aria-hidden="true">{ribs.map((x, i) => <i key={i} style={{ opacity: .1 + (x >> 4) / 20, flex: .5 + (x & 15) / 11 }} />)}</span><span className="ac-t"><Seal s={26} /><b>{name}</b>{more ?? <em className="money">{bal}</em>}</span>{children}</>
+  return front ? <div className="ac front" data-n={n % 5}>{inner}</div> : <button className="ac" data-n={n % 5} aria-label={`Switch to ${name}`} onClick={() => store.useBag(n)}>{inner}</button>
 }
 function Account() {
-  const s = useStore(), [to, setTo] = useState(''), [v, setV] = useState('0.1'), [sure, setSure] = useState(false), a = useAction()
-  return <div className="stack"><Top>Account</Top>
-    <div className="key card ink"><span className="glyph" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="8" cy="12" r="4" /><path d="M12 12h9M18 12v3M21 12v2" /></svg></span><div><b>Your passkey is your account</b><p>It lives in your password manager and syncs to your devices. There's no email and no seed phrase. If you delete the passkey, the balance can't be recovered.</p></div></div>
-    <Bags />
-    <h3>Send privately</h3><p className="note">Neither of you, nor the amount, shows on chain.</p>
-    <label className="field"><span>Their Sorien address</span><span className="in"><input value={to} onChange={e => setTo(e.target.value)} placeholder="sorien2…" /></span></label>
-    <label className="field"><span>Amount</span><span className="in"><input inputMode="decimal" value={v} onChange={e => setV(e.target.value)} /><b>ETH</b></span></label>
-    <button className="go" disabled={!!s.step || !toWei(v) || !to} onClick={() => a.go(() => store.sendTo(to, toWei(v)), 'Sent.')}>{s.step ? <Busy k="send">Sending</Busy> : 'Send'}</button>{a.say}
-    <Copy text={s.sorienAddress}>Copy my Sorien address</Copy>
-    <h3>This device</h3>
-    <div className="two"><button onClick={() => store.lock()}>Lock now</button>{sure ? <button className="danger" onClick={() => store.forget()}>Yes, forget it here</button> : <button onClick={() => setSure(true)}>Forget this device</button>}</div>
-    <p className="note">Locking closes the account in this tab. Forgetting also clears what this browser remembers. Neither deletes your passkey or your balance.</p>
+  const s = useStore(), a = useAction(), [act, setAct] = useState(''), [sure, setSure] = useState(false), others = s.bags.filter(b => b.n !== s.bag), me = s.bagName(s.bag)
+  const [name, setName] = useState(me), [fresh, setFresh] = useState(''), [to, setTo] = useState(''), [v, setV] = useState(''), [pickTo, setPickTo] = useState(others[0]?.n ?? 0), dest = others.some(b => b.n === pickTo) ? pickTo : others[0]?.n, [ok, setOk] = useState(false)
+  const k = s.coins.find(c => c.quote?.usd)?.quote.usd ?? 0, show = (e: number) => (k ? fiat(e * k) : `${num(e)} ETH`), bal = (n: number) => (s.synced ? show(s.worth(n)) : '…'), w = toWei(v), fee = s.info?.fees.trade ?? 0n, short_ = w > s.balance(ETH) - fee, total = s.bags.reduce((t, b) => t + s.worth(b.n), 0), mine = bal(s.bag)
+  const sold = Object.values(s.basis).filter(b => (b.out ?? 0n) > 0n).map(b => ({ eth: Number(b.realized) / 1e18, pct: Number(b.realized) / Number(b.out) * 100 })), made = sold.reduce((t, x) => t + x.eth, 0), best = Math.max(...sold.map(x => x.pct))
+  const go = (x: string) => { a.clear(); setV(''); setAct(act === x ? '' : x) }
+  const amount = (label: string) => <label className="field"><span>{label}, plus {num(Number(formatEther(fee)))} ETH network fee</span><span className="in"><input inputMode="decimal" value={v} placeholder="0.05" onChange={e => setV(e.target.value)} /><b>ETH</b></span></label>
+  return <div className="stack az"><Top>Account</Top>
+    <div className="wall">{others.map(b => <Card key={b.n} n={b.n} name={b.name} bal={bal(b.n)} />)}
+      <Card n={s.bag} name={me} bal={mine} front more={<button aria-expanded={act === 'name'} onClick={() => { setName(me); go('name') }}>Rename</button>}>
+        <p className="money" style={{ fontSize: `${Math.min(3.1, 27 / Math.max(mine.length, 5))}rem` }}>{mine}</p><button className="ac-a" onClick={() => { void copy(s.sorienAddress); setOk(true); setTimeout(() => setOk(false), 1400) }}>{ok ? 'Address copied' : `${s.sorienAddress.slice(0, 13)}…${s.sorienAddress.slice(-4)}`}</button></Card></div>
+    <div className="tls">{([['move', 'Move'], ['send', 'Send'], ['recv', 'Receive'], ['new', 'New']] as const).map(([x, l]) => <button key={x} aria-expanded={act === x} onClick={() => go(x)}><i><svg viewBox="0 0 24 24" aria-hidden="true">{DO[x]}</svg></i>{l}</button>)}</div>
+    {act && <div className="a-do" key={act}>
+      {act === 'name' && <form onSubmit={e => { e.preventDefault(); store.nameBag(s.bag, name); setAct('') }}><label className="field"><span>Name, only on this device</span><span className="in"><input autoFocus maxLength={20} value={name} onChange={e => setName(e.target.value)} /></span></label><button className="go" type="submit" disabled={!name.trim() || name.trim() === me}>Save name</button>
+        {s.bag > 0 && <button type="button" className="quiet" onClick={() => a.go(() => store.dropBag(s.bag), '')}>Take {me} off the list</button>}</form>}
+      {act === 'move' && (others.length ? <><div className="chips picks" role="group" aria-label="Move to">{others.map(b => <button key={b.n} aria-pressed={b.n === dest} onClick={() => setPickTo(b.n)}><i data-n={b.n % 5} aria-hidden="true" />{b.name}</button>)}</div>{amount('Amount')}
+        <button className="go" disabled={!!s.step || !w || short_ || dest == null} onClick={() => a.go(() => store.moveTo(dest!, w), `Moved to ${s.bagName(dest!)}.`)}>{s.step ? <Busy k="send">Moving</Busy> : w && short_ ? 'Not enough ETH' : `Move to ${s.bagName(dest!)}`}</button><p className="note">It travels as a private send, so the chain doesn't show that both accounts are yours.</p></>
+        : <><p className="note">You need a second account to move ETH into.</p><button className="go" onClick={() => go('new')}>Add an account</button></>)}
+      {act === 'send' && <><label className="field"><span>Their Sorien address</span><span className="in"><input value={to} onChange={e => setTo(e.target.value.trim())} placeholder="sorien2…" /></span></label>{amount('Amount')}
+        <button className="go" disabled={!!s.step || !w || !to || short_} onClick={() => a.go(() => store.sendTo(to, w), 'Sent.')}>{s.step ? <Busy k="send">Sending</Busy> : w && short_ ? 'Not enough ETH' : 'Send privately'}</button><p className="note">Neither of you, nor the amount, shows on chain.</p></>}
+      {act === 'recv' && <><p className="note">Give this address to someone on Sorien and they can pay you privately. To bring ETH in from a normal wallet, use Deposit.</p><button className="go" onClick={() => { void copy(s.sorienAddress); setOk(true); setTimeout(() => setOk(false), 1400) }}>{ok ? 'Copied' : 'Copy my Sorien address'}</button><button className="quiet" onClick={() => tab('Deposit')}>Go to Deposit</button></>}
+      {act === 'new' && <form onSubmit={e => { e.preventDefault(); void a.go(async () => { store.addBag(fresh) }, '') }}><label className="field"><span>Name it</span><span className="in"><input autoFocus maxLength={20} value={fresh} placeholder="Long term" onChange={e => setFresh(e.target.value)} /></span></label><button className="go" type="submit">Add account</button><p className="note">It gets its own balance, record and orders, behind this same passkey.</p></form>}
+      {a.say}</div>}
+    {s.bags.length > 1 && <p className="tot"><span>All {s.bags.length} together</span><b className="money">{s.synced ? show(total) : '…'}</b></p>}
+    {sold.length > 0 && <dl className="a-rec"><div><dt>Made</dt><dd className={`money ${made >= 0 ? 'upc' : 'down'}`}>{made >= 0 ? '+' : '−'}{show(Math.abs(made))}</dd></div><div><dt>Best coin</dt><dd className={best >= 0 ? 'upc' : 'down'}>{best >= 0 ? '+' : '−'}{Math.abs(best).toFixed(0)}%</dd></div><div><dt>In profit</dt><dd>{sold.filter(x => x.eth > 0).length} of {sold.length}</dd></div></dl>}
+    <div className="a-rows"><button onClick={() => store.lock()}><i><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 11V8a5 5 0 0 1 10 0v3M5 11h14v10H5z" /></svg></i><span><b>Lock now</b><small>Your passkey opens it again</small></span></button>
+      <button className={sure ? 'sure' : ''} onClick={() => (sure ? store.forget() : setSure(true))}><i><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 4H6v16h8M11 12h10m-4-4 4 4-4 4" /></svg></i><span><b>{sure ? 'Tap again to forget it here' : 'Forget this device'}</b><small>Clears the names and records kept here. Your balance stays.</small></span></button></div>
+    <p className="fine">Your passkey is the account. There's no email and no seed phrase, so if the passkey is deleted the balance can't be recovered.</p>
   </div>
 }
 
@@ -777,7 +861,7 @@ function Terminal() {
     </header>
     {s.syncError && <p className="note bad banner">{s.syncError}</p>}{toast}
     <main ref={mainRef} className={view === 'pulse' ? 'pulsing' : `${list ? 'listing' : ''}${wide ? ' wide' : ''}${t === 'Trade' ? '' : ' panel'}`}>
-      {view === 'pulse' ? <Pulse open={x => { store.coin = x; store.bump(); setView('terminal'); setList(false); setT('Trade'); widen(false) }} /> : <>
+      {view === 'pulse' ? <Pulse pick={x => { store.coin = x; store.bump(); setT('Trade') }} open={() => { setView('terminal'); setList(false); setT('Trade'); widen(false) }} /> : <>
       <Coins wide={wide} widen={widen} pick={() => { setList(false); setT('Trade'); if (wide) widen(false) }} />
       {!wide && <div className="center"><section className="mid">{c ? <>
         <div className="head"><button className="coin" onClick={() => setList(!list)}><Pic c={c} /><span><b>{c.symbol}<Badge c={c} /></b><small>{c.name}</small></span><em>Change</em></button>

@@ -120,6 +120,7 @@ function Quantum() {
 function Agent() {
   return <section className="ag">
     <h2><L>Give an agent</L><L>the wheel.</L><L>Keep the keys.</L></h2>
+    <p className="ag-soon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 11V8a5 5 0 0 1 10 0v3" /><rect x="4.500" y="11" width="15" height="10" rx="3" /></svg>Locked while we rebuild it. Coming back soon.</p>
     <ul className="sw" aria-label="What the agent can do">
       <li className="on"><h3>Buy coins</h3><span className="tog"><i /></span><small>Allowed</small></li>
       <li className="on"><h3>Sell coins</h3><span className="tog"><i /></span><small>Allowed</small></li>
