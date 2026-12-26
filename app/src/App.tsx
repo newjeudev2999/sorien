@@ -39,13 +39,14 @@ const Chg = ({ v }: { v: number | null }) => (v == null ? <span className="chg">
 const SORTS: [Sort, string][] = [['trending', 'Hot'], ['volume', 'Vol'], ['new', 'New'], ['gainers', 'Gainers'], ['losers', 'Losers'], ['mcap', 'Cap']]
 /** Marks the one real $SORI, and anything pretending to be it. */
 const Badge = ({ c }: { c: Coin }) => isOurs(c) ? <mark className="tagged real" title="The real $SORI">Real</mark> : isFake(c) ? <mark className="tagged fake" title={FAKE}>Not us</mark> : null
-type RowProps = { c: Coin; on: boolean; wide: boolean; share: number; quick: string; off: boolean; busy: boolean; open: () => void; buy: () => void }
+type RowProps = { by: Sort; c: Coin; on: boolean; wide: boolean; share: number; quick: string; off: boolean; busy: boolean; open: () => void; buy: () => void }
 /** One coin in the list. It is drawn again only when something it shows has changed, which most updates do not do. */
-const Row = memo(function Row({ c, on, wide, share, quick, off, busy, open, buy }: RowProps) {
+const vol = (n: number) => (n >= 1 && n < 1000 ? `$${Math.round(n)}` : n > 0 && n < 1 ? '<$1' : usd(n))
+const Row = memo(function Row({ c, on, wide, by, share, quick, off, busy, open, buy }: RowProps) {
   return <li><button className={on ? 'row on' : 'row'} onClick={open}>
-    <Pic c={c} /><span className="sym"><b>{c.symbol}<Badge c={c} /></b><small>{c.name}{wide && c.launchedAt ? ` · ${age(c.launchedAt)}` : ''}</small></span>{wide ? <><span className="wc">{price(c.priceUsd)}</span><span className="wc"><b>{usd(c.marketCapUsd)}</b></span><span className="wc wv">{usd(c.volume24hUsd)}<i><i style={{ width: `${Math.max(3, Math.min(100, share * 100))}%` }} /></i></span><span className="wc dim">{c.volume1hUsd != null ? usd(c.volume1hUsd) : ''}</span><span className="wc dim">{c.liquidityUsd ? usd(c.liquidityUsd) : ''}</span><span className="wc"><Chg v={c.change24hPct} /></span></> : <span className="r"><b>{usd(c.marketCapUsd)}</b><Chg v={c.change24hPct} /></span>}</button>
+    <Pic c={c} /><span className="sym"><b>{c.symbol}<Badge c={c} /></b><small>{c.name}{wide && c.launchedAt ? ` · ${age(c.launchedAt)}` : ''}</small></span>{wide ? <><span className="wc">{price(c.priceUsd)}</span><span className="wc"><b>{usd(c.marketCapUsd)}</b></span><span className="wc wv">{usd(c.volume24hUsd)}<i><i style={{ width: `${Math.max(3, Math.min(100, share * 100))}%` }} /></i></span><span className="wc dim">{c.volume1hUsd != null ? vol(c.volume1hUsd) : ''}</span><span className="wc dim">{c.liquidityUsd ? usd(c.liquidityUsd) : ''}</span><span className="wc"><Chg v={c.change24hPct} /></span></> : <span className="r"><b>{by === 'trending' ? <>{vol(c.volume1hUsd ?? 0)}<i>1h</i></> : by === 'volume' ? <>{vol(c.volume24hUsd)}<i>24h</i></> : by === 'new' ? age(c.launchedAt) : usd(c.marketCapUsd)}</b><Chg v={c.change24hPct} /></span>}</button>
     {quick !== '' && !isFake(c) && <button className="qb" disabled={off} aria-label={`Quick buy ${c.symbol} with ${quick} ETH`} onClick={buy}>{busy ? '…' : <><Bolt />{wide ? `Buy ${quick}` : quick}</>}</button>}</li>
-}, (a, b) => a.c === b.c && a.on === b.on && a.wide === b.wide && a.quick === b.quick && a.off === b.off && a.busy === b.busy && Math.abs(a.share - b.share) < .005)
+}, (a, b) => a.c === b.c && a.on === b.on && a.wide === b.wide && a.by === b.by && a.quick === b.quick && a.off === b.off && a.busy === b.busy && Math.abs(a.share - b.share) < .005)
 
 function Coins({ pick, wide, widen }: { pick: () => void; wide: boolean; widen: (w: boolean) => void }) {
   const s = useStore(), [q, setQ] = useShared('q', () => ''), [found, setFound] = useState<Coin[] | null>(null)
@@ -59,8 +60,12 @@ function Coins({ pick, wide, widen }: { pick: () => void; wide: boolean; widen: 
   useEffect(() => { if (!wide) return; let live = true
     const f = async () => { try { const [hot, fresh] = await Promise.all([store.list('trending', 40), store.list('new', 5).catch(() => [] as Coin[])]); if (!live || !hot.length) return
       const a = hot[0], b = hot.filter(c => c !== a && c.change24hPct != null).sort((x, y) => (y.change24hPct ?? 0) - (x.change24hPct ?? 0))[0], n = [...fresh, ...hot].filter(c => c.launchedAt && !same(c.address, a.address) && (!b || !same(c.address, b.address))).sort((x, y) => (y.launchedAt ?? 0) - (x.launchedAt ?? 0))[0]
-      setSpots([['Hottest right now', a, `${usd(a.volume24hUsd)} traded today`], ...(b ? [['Biggest gainer', b, `${usd(b.volume24hUsd)} traded today`] as [string, Coin, string]] : []), ...(n ? [['Just launched', n, `${age(n.launchedAt)} old`] as [string, Coin, string]] : [])]) } catch { /* the list below still works */ } }
+      setSpots([['Hottest right now', a, a.volume1hUsd ? `${usd(a.volume1hUsd)} traded this hour` : `${usd(a.volume24hUsd)} traded today`], ...(b ? [['Biggest gainer', b, `${usd(b.volume24hUsd)} traded today`] as [string, Coin, string]] : []), ...(n ? [['Just launched', n, `${age(n.launchedAt)} old`] as [string, Coin, string]] : [])]) } catch { /* the list below still works */ } }
     void f(); const t = setInterval(() => { if (!document.hidden) void f() }, 60_000); return () => { live = false; clearInterval(t) } }, [wide])
+  // Rows stay where they are while the cursor is on them, so a refresh can't slide another coin under a click. Figures keep updating.
+  const held = useRef<string[]>([]), heldFor = `${s.sort}|${q}|${starred}`, heldAt = useRef(heldFor), [over, hold] = useState(false)
+  if (heldAt.current !== heldFor || (over && !held.current.length)) { heldAt.current = heldFor; held.current = [] }
+  const shown = over && held.current.length ? (() => { const m = new Map(list.map(c => [c.address, c])), kept = held.current.map(a => m.get(a as typeof list[number]['address'])).filter(Boolean) as Coin[], had = new Set(held.current); return [...kept, ...list.filter(c => !had.has(c.address))] })() : list
   const top = Math.max(1, ...list.map(c => c.volume24hUsd || 0))
   const th = (label: string, k?: Sort, k2?: Sort) => k ? <button className={s.sort === k || s.sort === k2 ? 'on' : ''} onClick={() => { setQ(''); setStarred(false); void store.sortBy(k2 && s.sort === k ? k2 : k) }}>{label}{s.sort === k ? ' ↓' : k2 && s.sort === k2 ? ' ↑' : ''}</button> : <span>{label}</span>
   return <section className={wide ? 'coins widelist' : 'coins'} aria-label="Coins">
@@ -73,8 +78,9 @@ function Coins({ pick, wide, widen }: { pick: () => void; wide: boolean; widen: 
     {qa.say}{s.coinsError && <p className="note bad">{s.coinsError}</p>}
     {wide && !found && !starred && spots.length > 0 && <div className="spots">{spots.map(([tag, c, foot]) => <button key={tag} className="spot" onClick={() => { store.coin = c; store.bump(); pick() }}>
       <small>{tag}</small><span className="spot-b"><Pic c={c} /><span className="sym"><b>{c.symbol}</b><small>{c.name}</small></span><Chg v={c.change24hPct} /></span><span className="spot-f"><b>{price(c.priceUsd)}</b><span>{foot}</span></span></button>)}</div>}
-    {wide && <div className="wth"><span>Coin</span>{th('Price')}{th('Market cap', 'mcap')}{th('Volume 24h', 'volume')}{th('Volume 1h')}{th('Liquidity')}{th('24h', 'gainers', 'losers')}<span /></div>}
-    <ul onScroll={e => { const u = e.currentTarget; if (!found && !starred && u.scrollTop + u.clientHeight > u.scrollHeight - 400) void store.loadMore() }}>{list.map(c => <Row key={c.address} c={c} on={!!s.coin && same(c.address, s.coin.address)} wide={wide} share={c.volume24hUsd / top} quick={s.seed ? quick : ''} off={!!s.step || !toWei(quick)} busy={busy === c.address} open={() => { store.coin = c; store.bump(); pick() }} buy={() => quickBuy(c)} />)}
+    {wide && <div className="wth"><span>Coin</span>{th('Price')}{th('Market cap', 'mcap')}{th('Volume 24h', 'volume')}{th('Volume 1h', 'trending')}{th('Liquidity')}{th('24h', 'gainers', 'losers')}<span /></div>}
+    {!wide && !found && !starred && ORDER_NOTE[s.sort] && <p className="order">{ORDER_NOTE[s.sort]}</p>}
+    <ul onPointerEnter={e => { if (e.pointerType === 'mouse') { held.current = list.map(c => c.address); hold(true) } }} onPointerLeave={() => hold(false)} onScroll={e => { const u = e.currentTarget; if (!found && !starred && u.scrollTop + u.clientHeight > u.scrollHeight - 400) void store.loadMore() }}>{shown.map(c => <Row key={c.address} by={found || starred ? 'mcap' : s.sort} c={c} on={!!s.coin && same(c.address, s.coin.address)} wide={wide} share={c.volume24hUsd / top} quick={s.seed ? quick : ''} off={!!s.step || !toWei(quick)} busy={busy === c.address} open={() => { store.coin = c; store.bump(); pick() }} buy={() => quickBuy(c)} />)}
       {!found && !starred && s.more && <li className="note more">Loading more coins</li>}
       {starred && !found && !wl.length && <li className="note more">{watch.length ? 'Loading your watchlist' : 'Star a coin from its chart to keep it here. The list stays on this device.'}</li>}
       {!found && !starred && !list.length && !s.coinsError && <li className="note more">Loading coins</li>}
@@ -121,6 +127,7 @@ function useShared<T>(key: string, init: () => T): [T, (v: T) => void] {
 }
 const SearchIcon = () => <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5" /><path d="m16 16 4 4" /></svg>
 const Bolt = () => <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M13 3 5 14h6l-1 7 8-11h-6l1-7Z" /></svg>
+const ORDER_NOTE: Partial<Record<Sort, string>> = { trending: 'Most traded in the last hour', volume: 'Most traded in 24 hours', new: 'Newest first', gainers: 'Biggest rise in 24 hours', losers: 'Biggest fall in 24 hours', mcap: 'Biggest market cap first' }
 const SORT_NAMES: Record<string, string> = { trending: 'Hot', volume: 'Volume', new: 'New', gainers: 'Gainers', losers: 'Losers', mcap: 'Market cap' }
 /** Search and quick buy, as they sit in the top bar on a wide screen. */
 function TopSearch() {

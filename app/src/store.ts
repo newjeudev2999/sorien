@@ -2,7 +2,7 @@ import { RP_ID, TOKEN } from './site'
 import { FAKE, isFake, isOurs, worse } from './guard'
 import { useSyncExternalStore } from 'react'
 import { createPublicClient, createWalletClient, defineChain, formatEther, http, encodeAbiParameters, isAddress, keccak256, parseAbiItem, concat, toHex, type Hex, type PublicClient } from 'viem'
-import { createMarket } from './market'
+import { hottest, createMarket } from './market'
 import { cut, nextLeg, RETRY, shrink, sold, stopAt, type Exit } from './exits'
 import { GONE, LATE, limit, split, waits, type Quiet } from './quiet'
 import { privateKeyToAccount } from 'viem/accounts'
@@ -129,19 +129,21 @@ class Store {
       if (search) return native
       // Keep whatever pages were already scrolled in; the first page is the one that moves.
       const rest = this.coins.slice(this.head).filter(c => !native.some(n => same(n.address, c.address)))
-      this.head = native.length; this.coins = [...native, ...rest]; this.pages = Number((j as { pages?: number }).pages ?? 1); this.more = this.page < this.pages
+      this.head = native.length; this.coins = this.inOrder([...native, ...rest]); this.pages = Number((j as { pages?: number }).pages ?? 1); this.more = this.page < this.pages
       const cur = this.coin && this.coins.find(c => same(c.address, this.coin!.address)); if (cur) this.coin = cur; else if (!this.coin) this.coin = native[0] ?? null
     } catch { this.coinsError = 'Prices are not loading. Retrying.' }
     this.bump(); return this.coins
   }
   private async loadOurs() { if (!TOKEN.ca) return; const [c] = await this.byAddress([TOKEN.ca]); if (c) { this.ours = c; if (this.coin && isOurs(this.coin)) this.coin = c; this.bump() } }
+  /** Pages are read at different moments, so the joined list is put back in order. */
+  private inOrder(xs: Coin[]) { return this.sort === 'trending' ? xs.sort(hottest) : this.sort === 'volume' ? xs.sort((x, y) => y.volume24hUsd - x.volume24hUsd) : xs }
   private paging = false
   async loadMore() {
     if (this.paging || !this.more) return; this.paging = true
     try {
       const r = await this.feed(`/tokens?sort=${this.sort}&limit=100&page=${this.page + 1}`); if (!r.ok) throw new Error()
       const j = await r.json(), add = this.listOf(j).filter(c => !this.coins.some(x => same(x.address, c.address)))
-      this.page++; this.pages = Number((j as { pages?: number }).pages ?? this.pages); this.more = this.page < this.pages; this.coins = [...this.coins, ...add]
+      this.page++; this.pages = Number((j as { pages?: number }).pages ?? this.pages); this.more = this.page < this.pages; this.coins = this.inOrder([...this.coins, ...add])
     } catch { /* the next scroll tries again */ } finally { this.paging = false; this.bump() }
   }
   /** One page of coins paired with ETH, in any order, without touching the main list. */

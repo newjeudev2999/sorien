@@ -23,6 +23,8 @@ export function wei(x: unknown) {
 export const poolIdOf = (token: string, hook: string) => keccak256(encodeAbiParameters([{ type: 'address' }, { type: 'address' }, { type: 'uint24' }, { type: 'int24' }, { type: 'address' }], [ZERO, token as Hex, 0, 200, hook as Hex]))
 type OwnCandles = (token: string, interval: string) => Promise<[number, number, number, number, number, number][] | null>
 
+/** Money traded in the last hour first. Coins nobody touched this hour follow, by their day. */
+export const hottest = (x: { volume1hUsd?: number; volume24hUsd: number }, y: { volume1hUsd?: number; volume24hUsd: number }) => (y.volume1hUsd ?? 0) - (x.volume1hUsd ?? 0) || y.volume24hUsd - x.volume24hUsd
 export function createMarket(cfg: MarketCfg, fetcher: typeof fetch = fetch, own?: OwnCandles) {
   const N = `${G}/networks/${cfg.network ?? 'robinhood'}`, dex = cfg.dex ?? 'pons-v3', B = cfg.explorer ?? 'https://robinhoodchain.blockscout.com/api/v2'
   const hook = cfg.launchHook.toLowerCase(), manager = cfg.manager.toLowerCase()
@@ -72,9 +74,12 @@ export function createMarket(cfg: MarketCfg, fetcher: typeof fetch = fetch, own?
     if (addrs.length) return { tokens: await byAddress(addrs), page: 1, pages: 1 }
     if (search) return { tokens: isAddr(search) ? await byAddress([search]) : uniq(await pools(`${G}/search/pools?query=${encodeURIComponent(search)}&network=${cfg.network ?? 'robinhood'}`, 30)).slice(0, limit), page: 1, pages: 1 }
     if (sort === 'new') return { tokens: uniq((await Promise.all([page * 2 - 1, page * 2].map(p => pools(`${N}/new_pools?page=${p}`)))).flat()).slice(0, limit), page, pages: 5 }
-    if (sort === 'trending' || sort === 'volume') return { tokens: (await ranked(sort === 'volume' ? 'h24_volume_usd_desc' : 'h24_tx_count_desc', [page * 2 - 1, page * 2])).slice(0, limit), page, pages: 5 }
+    if (sort === 'volume') return { tokens: (await ranked('h24_volume_usd_desc', [page * 2 - 1, page * 2])).sort((x, y) => y.volume24hUsd - x.volume24hUsd).slice(0, limit), page, pages: 5 }
+    // Hot is what people are trading now. Page one looks at the busiest coins by swaps and by volume, so one big coin with few swaps is not missed.
+    if (sort === 'trending' && page > 1) return { tokens: (await ranked('h24_tx_count_desc', [page * 2 - 1, page * 2])).sort(hottest).slice(0, limit), page, pages: 5 }
     // Every other order is worked out here, over the most active coins.
     const all = uniq([...(await ranked('h24_tx_count_desc', [1, 2])), ...(await ranked('h24_volume_usd_desc', [1, 2]))])
+    if (sort === 'trending') return { tokens: all.sort(hottest).slice(0, limit), page, pages: 5 }
     const key: Record<string, (c: Coin) => number> = { gainers: c => -(c.change24hPct ?? -Infinity), losers: c => c.change24hPct ?? Infinity, mcap: c => -c.marketCapUsd, hot: c => -c.volume1hUsd }
     const by = key[sort] ?? key.hot
     return { tokens: all.filter(c => sort === 'hot' || c.volume24hUsd > 0).sort((x, y) => by(x) - by(y)).slice(0, limit), page: 1, pages: 1 }
