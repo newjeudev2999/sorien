@@ -40,6 +40,8 @@ export class Chain {
   leaves: Leaf[] = []
   spent = new Set<bigint>()
   private next: bigint
+  /** How many blocks to ask for at once. It starts with everything, because the vault's own history is short even when the chain's is not. */
+  private span = 1n << 60n
   private busy: Promise<void> | null = null
   constructor(public pub: PublicClient, public c: Contracts, public chainId: number, private step = 5000n) { this.next = BigInt(c.deployBlock) }
 
@@ -47,8 +49,11 @@ export class Chain {
   private async run() {
     const head = await this.pub.getBlockNumber({ cacheTime: 0 })
     while (this.next <= head) {
-      const to = this.next + this.step - 1n < head ? this.next + this.step - 1n : head
-      const logs = await this.pub.getContractEvents({ address: this.c.vault, abi: vaultAbi, fromBlock: this.next, toBlock: to })
+      const to = this.next + this.span - 1n < head ? this.next + this.span - 1n : head
+      let logs
+      // A node that finds the range too wide says no, so the next ask is a quarter of it.
+      try { logs = await this.pub.getContractEvents({ address: this.c.vault, abi: vaultAbi, fromBlock: this.next, toBlock: to }); this.span *= this.span < 1n << 60n ? 2n : 1n }
+      catch (e) { const asked = to - this.next + 1n; if (asked <= this.step) throw e; this.span = asked / 4n > this.step ? asked / 4n : this.step; continue }
       let t = performance.now()
       for (const l of logs) {
         if (performance.now() - t > 5) { await rest(); t = performance.now() }
