@@ -552,7 +552,7 @@ html:not(.dark):not(.midnight) .w-chain i{background:var(--line2)}html:not(.dark
   .spots{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin:.2rem 0 .7rem;flex:none}
   .app .spot{display:flex;flex-direction:column;align-items:stretch;gap:.9rem;text-align:left;padding:1.1rem 1.25rem;border-radius:22px;background:var(--glass);color:var(--ink);font-weight:500;transition:transform .25s cubic-bezier(.16,1,.3,1),background .2s}
   .app .spot:hover:not(:disabled){transform:translateY(-2px);background:var(--blush)}
-  .app .spot:first-child,.app .spot:first-child:hover:not(:disabled){background:#1a0f14;color:#f0e9ec}
+  .app .spot.us,.app .spot.us:hover:not(:disabled){background:#f78db1;color:#1a0f14}.app .spot.us+.spot,.app .spot.us+.spot:hover:not(:disabled){background:#1a0f14;color:#f0e9ec}.spot small svg{width:1.05em;height:1.05em;margin-right:.35em;vertical-align:-.15em;fill:currentColor;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}.spot.us>small,.spot.us .spot-f span,.widelist .spot.us .sym small{opacity:.8}
   .spot>small{font-size:.84rem;font-weight:700;color:inherit;opacity:.6}
   .spot-b{display:flex;align-items:center;gap:.8rem;min-width:0}.spot-b .pic{width:3rem;height:3rem;font-size:1.1rem}
   .widelist .spot-b .sym b{font-family:var(--display);font-size:1.6rem;font-weight:600;letter-spacing:-.04em;line-height:1.05}.widelist .spot-b .sym small{color:inherit;opacity:.6;margin-top:.2rem;font-size:.84rem}
@@ -627,7 +627,7 @@ html:has(.landing){scroll-behavior:smooth}
 @media(max-width:900px){.sori button{gap:.55rem;padding:0 .85rem}.sori code{font-size:.84rem}.sori a{padding:0 1rem}.sori .wide{display:none}.sori .thin{display:inline}.sori button{justify-content:space-between}.sori{flex-wrap:wrap;width:100%}.sori>b{width:100%}.sori button{flex:1 1 10rem}}
 @media(prefers-reduced-motion:reduce){.sori{animation:none}}
 @media(max-width:430px){.sori button{flex:1 1 100%}.sori a{flex:1 1 100%;justify-content:center}}
-.tagged{display:inline-block;margin-left:.4rem;padding:.12rem .45rem;border-radius:99px;font-size:.66rem;font-weight:740;line-height:1.25;font-family:'Sorien Text','Geist Variable',system-ui,sans-serif;font-style:normal;letter-spacing:0;vertical-align:.1em;white-space:nowrap}.tagged.real{background:var(--pink);color:#1a0f14}.tagged.fake{background:#fde3e3;color:#a11d2b}.dark .tagged.fake{background:#4a1820;color:#ffb9bf}
+.tagged{display:inline-block;margin-left:.4rem;padding:.12rem .45rem;border-radius:99px;font-size:.66rem;font-weight:740;line-height:1.25;font-family:'Sorien Text','Geist Variable',system-ui,sans-serif;font-style:normal;letter-spacing:0;vertical-align:.1em;white-space:nowrap}.tagged.fake{background:#fde3e3;color:#a11d2b}.dark .tagged.fake{background:#4a1820;color:#ffb9bf}
 .trade dd.warn{color:var(--bad,#c0273a);font-weight:740}
 .streamer{display:grid;place-items:center;width:2.4rem;height:2.4rem;flex:none;padding:0;margin-left:.6rem;border-radius:99px;background:var(--paper);color:var(--soft)}.streamer svg{width:1.15rem;height:1.15rem;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}.streamer:hover{color:var(--ink)}.streamer[aria-pressed=true]{background:var(--pink);color:#1a0f14}.streamer+.modes{margin-left:.35rem}
 /* Solid blocks. A blur can be undone from a screenshot, a block can't. */
@@ -700,3 +700,4 @@ html:not(.dark):not(.midnight) .baglist{background:#fff}
 
 .coins .order{margin:.1rem 0 .4rem;padding:0 .2rem;color:var(--faint);font-size:.8rem}.coins .row .r b i{margin-left:.25em;font-style:normal;font-weight:580;color:var(--faint);font-size:.82em}
 @media(max-width:820px){.app .head{column-gap:1rem}.app dl.changes{gap:.45rem}.app dl.changes .chg{padding:0 .45rem;font-size:.76rem}}
+.spot.us .pic{box-shadow:0 0 0 3px #fff;background:#fff}
