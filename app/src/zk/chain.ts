@@ -43,29 +43,36 @@ export class Chain {
   /** How many blocks to ask for at once. It starts with everything, because the vault's own history is short even when the chain's is not. */
   private span = 1n << 60n
   private busy: Promise<void> | null = null
-  constructor(public pub: PublicClient, public c: Contracts, public chainId: number, private step = 5000n) { this.next = BigInt(c.deployBlock) }
+  /** Block of the newest leaf. If an answer skips one, reading starts again from here. */
+  private lastLeaf: bigint
+  constructor(public pub: PublicClient, public c: Contracts, public chainId: number, private step = 5000n) { this.next = this.lastLeaf = BigInt(c.deployBlock) }
 
   sync() { return (this.busy ??= this.run().finally(() => { this.busy = null })) }
   private async run() {
-    const head = await this.pub.getBlockNumber({ cacheTime: 0 })
+    const head = await this.pub.getBlockNumber({ cacheTime: 0 }); let gaps = 0
     while (this.next <= head) {
       const to = this.next + this.span - 1n < head ? this.next + this.span - 1n : head
       let logs
       // A node that finds the range too wide says no, so the next ask is a quarter of it.
       try { logs = await this.pub.getContractEvents({ address: this.c.vault, abi: vaultAbi, fromBlock: this.next, toBlock: to }); this.span *= this.span < 1n << 60n ? 2n : 1n }
       catch (e) { const asked = to - this.next + 1n; if (asked <= this.step) throw e; this.span = asked / 4n > this.step ? asked / 4n : this.step; continue }
-      let t = performance.now()
+      let t = performance.now(), gap = false
       for (const l of logs) {
         if (performance.now() - t > 5) { await rest(); t = performance.now() }
         if (l.eventName === 'NewCommitment') {
           const a = l.args as { commitment: bigint; index: bigint; token: Hex; amount: bigint; note: Hex }
-          if (Number(a.index) !== this.tree.size) throw new Error('Missed a vault event. Reload to sync again.')
-          this.tree.insert(a.commitment)
+          if (Number(a.index) < this.tree.size) continue // read before
+          if (Number(a.index) > this.tree.size) { gap = true; break }
+          this.tree.insert(a.commitment); if (l.blockNumber != null) this.lastLeaf = l.blockNumber
           this.leaves.push({ ...a, index: Number(a.index) })
         } else if (l.eventName === 'NewNullifier') this.spent.add((l.args as { nullifier: bigint }).nullifier)
       }
+      // A server that is a little behind can answer without the newest events and not say so. A skipped one is read again.
+      if (gap) { if (++gaps > 3) throw new Error('The vault history has a gap'); this.next = this.lastLeaf; await new Promise(r => setTimeout(r, 400)); continue }
       this.next = to + 1n
     }
+    // The last minute or so is read twice for the same reason. Nothing is counted twice.
+    const again = this.next - 900n; this.next = again > this.lastLeaf ? again : this.lastLeaf
   }
 
   // What each account owns, worked out once per leaf. Leaves never change, so only new ones are looked at again.

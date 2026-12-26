@@ -85,7 +85,7 @@ class Store {
   get log() { return this.logOf(this.bag) }
   get boxIndex() { return disk.get<number | null>(own('box', this.bag), null) ?? 0 }
   quiet: Quiet | null = disk.get('quiet', null); exits: Exit[] = disk.get<Exit[] | null>('exits', null) ?? []
-  step = ''; synced = false; syncError = ''; v = 0
+  step = ''; synced = false; syncError = ''; private misses = 0; v = 0
   private subs = new Set<() => void>(); private agentBusy = false
   subscribe = (f: () => void) => { this.subs.add(f); return () => this.subs.delete(f) }
   bump() { this.v++; this.subs.forEach(f => f()) }
@@ -94,7 +94,7 @@ class Store {
     const early = (globalThis as { __early?: { cfg?: Promise<unknown> } }).__early
     this.cfg = (early?.cfg && await early.cfg.catch(() => null)) || await (await fetch('/config.json')).json(); if (this.cfg.sizes?.length) SIZES = this.cfg.sizes
     const chain = defineChain({ id: this.cfg.chainId, name: 'Robinhood Chain', nativeCurrency: { name: 'ETH', symbol: 'ETH', decimals: 18 }, rpcUrls: { default: { http: [this.cfg.rpc] } } })
-    this.pub = createPublicClient({ chain, transport: http(this.cfg.rpc) }) as PublicClient
+    this.pub = createPublicClient({ chain, transport: http(this.cfg.rpc, { batch: true, retryCount: 4, retryDelay: 250, timeout: 15_000 }) }) as PublicClient
     if (this.cfg.contracts) this.chain = new Chain(this.pub, this.cfg.contracts, this.cfg.chainId)
     this.loadBags(); this.bump(); void this.loadCoins(); void this.refresh(); void this.loadOurs()
     if (this.linked) void this.byAddress([this.linked]).then(([c]) => { if (c) { this.coin = c; this.bump() } })
@@ -272,7 +272,7 @@ class Store {
     try { this.info = await this.call('/info'); if (this.info!.nextFerry < Date.now()) void this.call('/sail').catch(() => {}) } catch { this.info = null }
     this.bump()
     try {
-      await this.chain.sync(); this.syncError = ''
+      await this.chain.sync(); this.syncError = ''; this.misses = 0
       const seed = this.seed, bags = seed ? this.bags.map(b => ({ n: b.n, ...this.acct(b.n) })) : []
       for (const a of bags) { await this.chain.prepare(a.main.view); await this.chain.prepare(a.agent.view) }
       if (seed && this.seed === seed) {
@@ -283,7 +283,8 @@ class Store {
         this.purse = Object.fromEntries(bags.map(a => [a.n, { notes: free(a.main.view), pocket: free(a.agent.view) }]))
       }
       this.synced = true; for (const b of bags) if (!this.boxes[b.n]) void this.box(b.n).catch(() => {}); void this.findBags().catch(() => { this.looked = null })
-    } catch { this.syncError = 'Robinhood Chain is not answering. Balances may be out of date.' }
+    // One dropped request is normal, on a phone most of all. It only says so when the chain has been out of reach for a while.
+    } catch { if (++this.misses >= 4) this.syncError = 'Can’t reach Robinhood Chain right now. Your money is safe, and this keeps trying.' }
     this.bump()
   }
   balance(token: Hex, notes = this.notes) { for (const [t, b] of balances(notes)) if (same(t, token)) return b; return 0n }
@@ -503,7 +504,7 @@ class Store {
   }
   private async quietStep() {
     this.quiet = disk.get('quiet', null); const q = this.anyQuiet
-    if (!q || !this.chain || !this.info || !this.synced || this.syncError || this.step || this.anyExits.some(p => p.flight)) return
+    if (!q || !this.chain || !this.info || !this.synced || this.misses > 0 || this.step || this.anyExits.some(p => p.flight)) return
     const n = this.bagOf(q.who), piece = q.pieces[q.done], id = q.id, now = Date.now()
     if (q.flight) { // sent earlier, by this page or one that was closed. Look for it before doing anything else.
       if (now - q.flight.at > 5_000) await this.refresh()
@@ -577,7 +578,7 @@ class Store {
     try { if (navigator.locks) await navigator.locks.request('sorien.quiet', { ifAvailable: true }, async l => { if (l) await go() }); else await go() } finally { this.exitBusy = false }
   }
   private async exitStep(p: Exit) {
-    if (!this.chain || !this.info || !this.synced || this.syncError || this.step || this.anyQuiet?.flight) return
+    if (!this.chain || !this.info || !this.synced || this.misses > 0 || this.step || this.anyQuiet?.flight) return
     const n = this.bagOf(p.who), id = p.id, now = Date.now(), dust = BigInt(Math.round((Number(this.info.fees.trade) * 1.5) / p.entry))
     if (p.flight) {
       if (now - p.flight.at > 4_000) await this.refresh()
