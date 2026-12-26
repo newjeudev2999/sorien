@@ -43,6 +43,10 @@ const DOCS: [id: string, title: string, body: (c?: Contracts) => React.ReactNode
     <p>A big trade moves the price and stands out. Pick Quietly and Sorien cuts yours into 4, 8 or 16 uneven pieces, then trades them at random times over the stretch you choose. If the price goes too far against you, it waits.</p>
     <p>Every piece is still a public trade in the pool. People can see the vault trading a coin, they just don't see one big order or whose it is. Each piece pays its own network fee.</p>
     <p>It runs in your browser, so the tab has to stay open. If it closes, the order stops there and the rest of your money is still in your balance.</p></>],
+  ['exits', 'Exit plans', () => <>
+    <p>Pick a coin you hold, tap Sell, then Exit plan. Choose your targets, like half at 2x, and a stop loss if you want one. Sorien watches the price and sells for you.</p>
+    <p>A target only sells when you'd really get that much back after fees. A stop needs two readings in a row, so one odd trade can't set it off. In a fast crash you can still get less than your stop price.</p>
+    <p>It runs in your browser, so the tab has to stay open. If it's closed, nothing sells, and that includes your stop loss. When you come back and the price has passed one of your lines, it asks before it sells.</p></>],
   ['agent', 'The agent', () => <>
     <p>You can move some ETH into a pocket and let an auto-trader work it. Its key can buy and sell. The proof itself stops it from withdrawing or sending your money anywhere.</p>
     <p>It isn't an AI yet. Today it follows rules you set, like buying a dip, and it runs while the tab is open.</p></>],

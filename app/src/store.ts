@@ -3,6 +3,7 @@ import { FAKE, isFake, isOurs, worse } from './guard'
 import { useSyncExternalStore } from 'react'
 import { createPublicClient, createWalletClient, defineChain, formatEther, http, encodeAbiParameters, isAddress, keccak256, parseAbiItem, concat, toHex, type Hex, type PublicClient } from 'viem'
 import { createMarket } from './market'
+import { cut, nextLeg, RETRY, shrink, sold, stopAt, type Exit } from './exits'
 import { GONE, LATE, limit, split, waits, type Quiet } from './quiet'
 import { privateKeyToAccount } from 'viem/accounts'
 import { Chain, balances, gateAbi, type Contracts } from './zk/chain'
@@ -64,7 +65,7 @@ class Store {
   hasPasskey = (() => { try { return localStorage.getItem('sorien.passkey') === '1' } catch { return false } })()
   notes: Note[] = []; pocket: Note[] = []
   basis: Record<string, Basis> = disk.get('basis', {})
-  tickets: Ticket[] = disk.get('tickets', []); rules: Rules | null = disk.get('rules', null); quiet: Quiet | null = disk.get('quiet', null)
+  tickets: Ticket[] = disk.get('tickets', []); rules: Rules | null = disk.get('rules', null); quiet: Quiet | null = disk.get('quiet', null); exits: Exit[] = disk.get<Exit[] | null>('exits', null) ?? []
   log: { at: number; text: string }[] = disk.get('log', [])
   step = ''; synced = false; syncError = ''; boxIndex = disk.get('box', 0); v = 0
   private subs = new Set<() => void>(); private agentBusy = false
@@ -81,8 +82,9 @@ class Store {
     if (this.linked) void this.byAddress([this.linked]).then(([c]) => { if (c) { this.coin = c; this.bump() } })
     setInterval(() => { if (!document.hidden) void this.loadOurs() }, 15_000)
     setInterval(() => { if (!document.hidden) void this.loadCoins() }, 20_000); setInterval(() => void this.refresh(), 8_000); setInterval(() => void this.agent(), 12_000); setInterval(() => void this.quietTick(), 2_000)
+    try { new Worker(new URL('./tick.ts', import.meta.url), { type: 'module' }).onmessage = () => { void this.exitTick(); void this.quietTick() } } catch { setInterval(() => void this.exitTick(), 4_000) }
     // Another tab may be running or changing the same order.
-    window.addEventListener('storage', e => { if (e.key === 'sorien.quiet') { this.quiet = disk.get('quiet', null); this.bump() } if (e.key === 'sorien.basis') { this.basis = disk.get<Record<string, Basis> | null>('basis', null) ?? {}; this.bump() } })
+    window.addEventListener('storage', e => { if (e.key === 'sorien.exits') { this.exits = disk.get<Exit[] | null>('exits', null) ?? []; this.bump() } if (e.key === 'sorien.quiet') { this.quiet = disk.get('quiet', null); this.bump() } if (e.key === 'sorien.basis') { this.basis = disk.get<Record<string, Basis> | null>('basis', null) ?? {}; this.bump() } })
   }
   private direct?: ReturnType<typeof createMarket>
   /** Reads market data from this site's own feed. If the feed is busy or down, the same data is read straight from its sources on this device, so lists and charts keep working. */
@@ -235,7 +237,7 @@ class Store {
   }
   /** Closes the account in this tab. The passkey opens it again. */
   lock() { this.seed = null; session.set(null); this.notes = []; this.pocket = []; this.synced = false; this.bump() }
-  forget() { session.set(null); this.hasPasskey = false; try { localStorage.removeItem('sorien.passkey') } catch { /* private mode */ } this.seed = null; this.notes = []; this.pocket = []; this.rules = null; this.quiet = null; this.tickets = []; this.log = []; for (const k of ['seed', 'rules', 'quiet', 'tickets', 'log', 'box', 'basis']) disk.set(k, null); this.basis = {}; this.boxIndex = 0; this.bump() }
+  forget() { session.set(null); this.hasPasskey = false; try { localStorage.removeItem('sorien.passkey') } catch { /* private mode */ } this.seed = null; this.notes = []; this.pocket = []; this.rules = null; this.quiet = null; this.exits = []; this.tickets = []; this.log = []; for (const k of ['seed', 'rules', 'quiet', 'exits', 'tickets', 'log', 'box', 'basis']) disk.set(k, null); this.basis = {}; this.boxIndex = 0; this.bump() }
 
   // ---------- spending ----------
   // Proofs are made in a worker, so the page stays responsive. One at a time.
@@ -407,7 +409,7 @@ class Store {
   }
   private async quietStep() {
     this.quiet = disk.get('quiet', null); const q = this.myQuiet
-    if (!q || !this.chain || !this.info || !this.synced || this.syncError || this.step) return
+    if (!q || !this.chain || !this.info || !this.synced || this.syncError || this.step || this.myExits.some(p => p.flight)) return
     const piece = q.pieces[q.done], id = q.id, now = Date.now()
     if (q.flight) { // sent earlier, by this page or one that was closed. Look for it before doing anything else.
       if (now - q.flight.at > 5_000) await this.refresh()
@@ -439,6 +441,79 @@ class Store {
       const pieces = q.pieces.map((p, i) => (i === q.done && !q.buy ? (again ? rest : moved) : i === q.done + 1 && crumb ? p + rest : p))
       return { pieces, done, spent: q.spent + (q.buy ? piece : moved), got: q.got + (q.buy ? moved : dEth > 0n ? dEth : 0n), flight: undefined, fails: 0, next: Date.now() + (again || end ? 0 : q.gaps[done]), note: crumb && !more ? `Done. ${Number(formatEther(rest)).toLocaleString('en-US', { maximumFractionDigits: 0 })} ${q.symbol} stayed in your balance, worth less than the fee to sell it.` : undefined, ...(end ? { state: 'done' as const } : {}) }
     })
+  }
+
+  // ---------- exit plans ----------
+  get myExits() { const w = this.who; return this.exits.filter(p => p.who === w) }
+  exitFor(a: Hex) { return this.myExits.find(p => same(p.coin, a)) ?? null }
+  /** The latest price each plan saw, and how many readings in a row were under its stop. Kept in memory only. */
+  marks: Record<number, { mark: number; last: number; low: number; short: number; seen: number }> = {}
+  private setExits(x: Exit[]) { this.exits = x; disk.set('exits', x); this.bump() }
+  private updX(id: number, f: (p: Exit) => Exit) { this.setExits((disk.get<Exit[] | null>('exits', null) ?? []).map(p => (p.id === id ? f(p) : p))) }
+  /** What a coin would really sell for right now, from a small quote, so a big bag's own effect on the price can't set off a stop. */
+  private async mark(coin: Hex, left: bigint, near: number) {
+    const small = BigInt(Math.max(1, Math.round(5e15 / near))), probe = small < left ? small : left, out = await this.chain!.quote(coin, false, probe)
+    if (out === 0n) throw new Error('No price'); return Number(out) / Number(probe)
+  }
+  startExit = async (coin: Coin, legs: { x: number; pct: number }[], stop: number, follow: boolean) => {
+    if (!this.chain || !this.info) throw new Error('The relayer is not answering. Try again in a minute.')
+    const held = this.balance(coin.address), have = this.exitFor(coin.address); if (held === 0n) throw new Error(`You don’t hold any ${coin.symbol}`)
+    if (have && have.state !== 'done') throw new Error(`${coin.symbol} already has a plan. Remove it first.`)
+    if (!legs.length && !stop) throw new Error('Add a target or a stop loss')
+    if (legs.some(l => !(l.x > 0) || !(l.pct > 0)) || legs.reduce((t, l) => t + l.pct, 0) > 100.0001) throw new Error('The targets can’t sell more than 100% between them')
+    const paid = this.entry(coin.address), now = await this.mark(coin.address, held, paid ?? (+coin.price || 1e-9)), entry = paid ?? now
+    if (stop && now <= entry * (1 - stop)) throw new Error(`${coin.symbol} is already below that stop, so it would sell straight away. Pick a lower one.`)
+    const mine = cut(held, legs), fee = Number(this.info.fees.trade); if (mine.some(l => Number(l.amt) * entry * l.x < fee * 3)) throw new Error('One of these sells is too small for its network fee. Use fewer targets.')
+    const p: Exit = { id: Date.now(), who: this.who, coin: coin.address, symbol: coin.symbol, entry, paid: paid != null, qty: held, left: held, legs: mine, stop, follow: !!stop && follow, peak: now, got: 0n, state: 'on', seen: Date.now(), fails: 0 }
+    this.setExits([...this.exits.filter(x => x !== have), p])
+    if (!disk.get<Exit[] | null>('exits', null)?.some(x => x.id === p.id)) { this.setExits(this.exits.filter(x => x.id !== p.id)); throw new Error('This browser won’t let Sorien save the plan, so it can’t run safely. Private windows often block this.') }
+    this.marks[p.id] = { mark: now, last: now, low: 0, short: 0, seen: Date.now() }; void this.exitTick()
+  }
+  pauseExit = (id: number) => this.updX(id, p => ({ ...p, state: 'paused', note: undefined }))
+  resumeExit = (id: number) => { delete this.marks[id]; this.updX(id, p => ({ ...p, state: 'on', seen: Date.now(), fails: 0, note: undefined })); void this.exitTick() }
+  dropExit = (id: number) => this.setExits((disk.get<Exit[] | null>('exits', null) ?? []).filter(p => p.id !== id))
+  private exitBusy = false
+  private async exitTick() {
+    if (this.exitBusy || !this.myExits.some(p => p.state === 'on' || p.flight)) return
+    this.exitBusy = true
+    // Quiet orders use the same lock, so across every open tab only one thing sells at a time.
+    const go = async () => { this.exits = disk.get<Exit[] | null>('exits', null) ?? []; for (const p of this.myExits) try { await this.exitStep(p) } catch { /* the next tick tries again */ } }
+    try { if (navigator.locks) await navigator.locks.request('sorien.quiet', { ifAvailable: true }, async l => { if (l) await go() }); else await go() } finally { this.exitBusy = false }
+  }
+  private async exitStep(p: Exit) {
+    if (!this.chain || !this.info || !this.synced || this.syncError || this.step || this.myQuiet?.flight) return
+    const id = p.id, now = Date.now(), dust = BigInt(Math.round((Number(this.info.fees.trade) * 1.5) / p.entry))
+    if (p.flight) {
+      if (now - p.flight.at > 4_000) await this.refresh()
+      const f = p.flight, moved = f.had - this.balance(p.coin)
+      if (moved > 0n) { const got = this.balance(ETH) - f.eth; this.record(p.coin.toLowerCase(), -moved, got); this.updX(id, x => sold(x, f.leg, moved, got > 0n ? got : 0n, dust)) }
+      else if (now - f.at > RETRY) this.updX(id, x => ({ ...x, flight: undefined, fails: x.fails + 1, ...(x.fails >= 4 ? { state: 'paused' as const, note: `${x.note ?? 'The sell did not go through.'} It was tried five times.` } : {}) }))
+      return
+    }
+    if (p.state !== 'on') return
+    const held = this.balance(p.coin), m = (this.marks[id] ??= { mark: 0, last: 0, low: 0, short: 0, seen: p.seen })
+    if (held < p.left) { // sold by hand, or just not synced yet. Give it a few looks before believing it.
+      if (++m.short < 4) return
+      if (held <= dust) return this.updX(id, x => ({ ...x, state: 'done', left: 0n, note: `You don’t hold ${p.symbol} any more, so this is finished.` }))
+      this.updX(id, x => shrink(x, held)); return
+    }
+    m.short = 0
+    const px = await this.mark(p.coin, p.left, p.entry), away = now - Math.max(m.seen, p.seen) > LATE, peak = Math.max(p.peak, m.last ? Math.min(px, m.last) : 0)
+    // A high only counts once two readings in a row agree, and so does a low. One odd trade can't move the stop or set it off.
+    m.last = px; m.mark = px; m.low = p.stop && px <= stopAt({ ...p, peak }) ? m.low + 1 : 0
+    const i = nextLeg(p); let leg = -2
+    if (p.out || m.low >= 2) leg = -1
+    else if (i >= 0 && px >= p.entry * p.legs[i].x * .98) { const a = p.legs[i].amt < p.left ? p.legs[i].amt : p.left, net = await this.quote(p.coin, false, a); if (Number(net) / Number(a) >= p.entry * p.legs[i].x) leg = i }
+    if (away && (leg > -2 || m.low)) { m.seen = now; return this.updX(id, x => ({ ...x, state: 'paused', seen: now, note: leg >= 0 ? 'A target was hit while you were away. Carry on to sell now.' : 'The price fell past your stop while you were away. Carry on to sell now.' })) }
+    m.seen = now; if (now - p.seen > 60_000 || peak > p.peak * 1.004) this.updX(id, x => ({ ...x, seen: now, peak: Math.max(x.peak, peak) })); else this.bump()
+    if (leg === -2 || this.step || this.info.paused || (disk.get<Exit[] | null>('exits', null) ?? []).find(x => x.id === id)?.state !== 'on') return
+    const amt = leg === -1 || p.legs[leg].amt > p.left ? p.left : p.legs[leg].amt, had = held, eth = this.balance(ETH)
+    if (leg === -1 && (await this.quote(p.coin, false, amt)) === 0n) return this.updX(id, x => ({ ...x, state: 'done', note: 'What’s left is worth less than the fee to sell it, so it stayed in your balance.' }))
+    this.updX(id, x => ({ ...x, out: leg === -1 ? true : x.out, note: undefined, flight: { leg, had, eth, at: Date.now() } }))
+    // A stop has to get out, so it takes a worse price than a target would.
+    try { await this.trade({ address: p.coin, symbol: p.symbol, name: p.symbol } as Coin, false, amt, leg === -1 ? 15 : 5) } catch (e) { this.updX(id, x => ({ ...x, note: (e as Error).message, flight: x.flight && { ...x.flight, at: Date.now() } })) }
+    const moved = had - this.balance(p.coin), got = this.balance(ETH) - eth
+    if (moved > 0n) this.updX(id, x => sold(x, leg, moved, got > 0n ? got : 0n, dust))
   }
 
   // ---------- agent ----------
