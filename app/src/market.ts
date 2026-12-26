@@ -23,8 +23,8 @@ export function wei(x: unknown) {
 export const poolIdOf = (token: string, hook: string) => keccak256(encodeAbiParameters([{ type: 'address' }, { type: 'address' }, { type: 'uint24' }, { type: 'int24' }, { type: 'address' }], [ZERO, token as Hex, 0, 200, hook as Hex]))
 type OwnCandles = (token: string, interval: string) => Promise<[number, number, number, number, number, number][] | null>
 
-/** Money traded in the last hour first. Coins nobody touched this hour follow, by their day. */
-export const hottest = (x: { volume1hUsd?: number; volume24hUsd: number }, y: { volume1hUsd?: number; volume24hUsd: number }) => (y.volume1hUsd ?? 0) - (x.volume1hUsd ?? 0) || y.volume24hUsd - x.volume24hUsd
+/** Money traded in the last six hours first. Coins nobody touched since follow, by their day. */
+export const hottest = (x: { volume6hUsd?: number; volume24hUsd: number }, y: { volume6hUsd?: number; volume24hUsd: number }) => (y.volume6hUsd ?? 0) - (x.volume6hUsd ?? 0) || y.volume24hUsd - x.volume24hUsd
 export function createMarket(cfg: MarketCfg, fetcher: typeof fetch = fetch, own?: OwnCandles) {
   const N = `${G}/networks/${cfg.network ?? 'robinhood'}`, dex = cfg.dex ?? 'pons-v3', B = cfg.explorer ?? 'https://robinhoodchain.blockscout.com/api/v2'
   const hook = cfg.launchHook.toLowerCase(), manager = cfg.manager.toLowerCase()
@@ -52,7 +52,7 @@ export function createMarket(cfg: MarketCfg, fetcher: typeof fetch = fetch, own?
     return {
       address, name: String(t.name ?? ''), symbol: String(t.symbol ?? ''), imageUrl: t.image_url && /^https:/.test(t.image_url) && !/missing/.test(t.image_url) ? thumb(t.image_url) : `/api/tokens/${address}/image?v=3`,
       priceUsd: n(a.base_token_price_usd), price: String(a.base_token_price_quote_token ?? a.base_token_price_native_currency ?? '0'), marketCapUsd: n(a.market_cap_usd ?? a.fdv_usd),
-      volume24hUsd: n(a.volume_usd?.h24), volume1hUsd: n(a.volume_usd?.h1), change24hPct: a.price_change_percentage?.h24 == null ? null : n(a.price_change_percentage.h24),
+      volume24hUsd: n(a.volume_usd?.h24), volume1hUsd: n(a.volume_usd?.h1), volume6hUsd: n(a.volume_usd?.h6), change24hPct: a.price_change_percentage?.h24 == null ? null : n(a.price_change_percentage.h24),
       traders1h: n(tx.h1?.unique_traders ?? n(tx.h1?.buyers) + n(tx.h1?.sellers)), swaps: n(tx.h24?.buys) + n(tx.h24?.sells), launchedAt: Date.parse(a.pool_created_at) || undefined,
       liquidityUsd: n(a.reserve_in_usd), quote: { native: true, usd: n(a.quote_token_price_usd) },
       // The market cap view needs the supply at once. It is worked out from the fully diluted value here, and the exact figure replaces it later.

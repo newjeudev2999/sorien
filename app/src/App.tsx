@@ -1,6 +1,7 @@
 import { HOME_URL } from './site'
 import { Seal, Wordmark } from './brand'
 import { memo, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import qrcode from 'qrcode-generator'
 import { createChart, ColorType, CrosshairMode, LineStyle, LineType, type ISeriesApi } from 'lightweight-charts'
 import { formatEther, isAddress, parseEther, type Hex } from 'viem'
 import { ETH } from './zk/core'
@@ -44,7 +45,7 @@ type RowProps = { by: Sort; c: Coin; on: boolean; wide: boolean; share: number; 
 const vol = (n: number) => (n >= 1 && n < 1000 ? `$${Math.round(n)}` : n > 0 && n < 1 ? '<$1' : usd(n))
 const Row = memo(function Row({ c, on, wide, by, share, quick, off, busy, open, buy }: RowProps) {
   return <li><button className={on ? 'row on' : 'row'} onClick={open}>
-    <Pic c={c} /><span className="sym"><b>{c.symbol}<Badge c={c} /></b><small>{c.name}{wide && c.launchedAt ? ` · ${age(c.launchedAt)}` : ''}</small></span>{wide ? <><span className="wc">{price(c.priceUsd)}</span><span className="wc"><b>{usd(c.marketCapUsd)}</b></span><span className="wc wv">{usd(c.volume24hUsd)}<i><i style={{ width: `${Math.max(3, Math.min(100, share * 100))}%` }} /></i></span><span className="wc dim">{c.volume1hUsd != null ? vol(c.volume1hUsd) : ''}</span><span className="wc dim">{c.liquidityUsd ? usd(c.liquidityUsd) : ''}</span><span className="wc"><Chg v={c.change24hPct} /></span></> : <span className="r"><b>{by === 'trending' ? <>{vol(c.volume1hUsd ?? 0)}<i>1h</i></> : by === 'volume' ? <>{vol(c.volume24hUsd)}<i>24h</i></> : by === 'new' ? age(c.launchedAt) : usd(c.marketCapUsd)}</b><Chg v={c.change24hPct} /></span>}</button>
+    <Pic c={c} /><span className="sym"><b>{c.symbol}<Badge c={c} /></b><small>{c.name}{wide && c.launchedAt ? ` · ${age(c.launchedAt)}` : ''}</small></span>{wide ? <><span className="wc">{price(c.priceUsd)}</span><span className="wc"><b>{usd(c.marketCapUsd)}</b></span><span className="wc wv">{usd(c.volume24hUsd)}<i><i style={{ width: `${Math.max(3, Math.min(100, share * 100))}%` }} /></i></span><span className="wc dim">{c.volume6hUsd != null ? vol(c.volume6hUsd) : ''}</span><span className="wc dim">{c.liquidityUsd ? usd(c.liquidityUsd) : ''}</span><span className="wc"><Chg v={c.change24hPct} /></span></> : <span className="r"><b>{by === 'trending' ? <>{vol(c.volume6hUsd ?? 0)}<i>6h</i></> : by === 'volume' ? <>{vol(c.volume24hUsd)}<i>24h</i></> : by === 'new' ? age(c.launchedAt) : usd(c.marketCapUsd)}</b><Chg v={c.change24hPct} /></span>}</button>
     {quick !== '' && !isFake(c) && <button className="qb" disabled={off} aria-label={`Quick buy ${c.symbol} with ${quick} ETH`} onClick={buy}>{busy ? '…' : <><Bolt />{wide ? `Buy ${quick}` : quick}</>}</button>}</li>
 }, (a, b) => a.c === b.c && a.on === b.on && a.wide === b.wide && a.by === b.by && a.quick === b.quick && a.off === b.off && a.busy === b.busy && Math.abs(a.share - b.share) < .005)
 
@@ -59,7 +60,7 @@ function Coins({ pick, wide, widen }: { pick: () => void; wide: boolean; widen: 
   const [spots, setSpots] = useState<[string, Coin, string][]>([])
   useEffect(() => { if (!wide) return; let live = true
     const f = async () => { try { const hot = (await store.list('trending', 60)).filter(c => !isOurs(c) && !isFake(c)); if (!live || !hot.length) return
-      const a = hot[0], b = hot.filter(c => c !== a && c.change24hPct != null).sort((x, y) => (y.change24hPct ?? 0) - (x.change24hPct ?? 0))[0], traded = (c: Coin) => c.volume1hUsd ? `${vol(c.volume1hUsd)} traded this hour` : `${vol(c.volume24hUsd)} traded today`
+      const a = hot[0], b = hot.filter(c => c !== a && c.change24hPct != null).sort((x, y) => (y.change24hPct ?? 0) - (x.change24hPct ?? 0))[0], traded = (c: Coin) => c.volume6hUsd ? `${vol(c.volume6hUsd)} in 6 hours` : `${vol(c.volume24hUsd)} traded today`
       setSpots([['Hottest right now', a, traded(a)], ...(b ? [['Biggest gainer', b, traded(b)] as [string, Coin, string]] : [])]) } catch { /* the list below still works */ } }
     void f(); const t = setInterval(() => { if (!document.hidden) void f() }, 60_000); return () => { live = false; clearInterval(t) } }, [wide])
   // Rows stay where they are while the cursor is on them, so a refresh can't slide another coin under a click. Figures keep updating.
@@ -79,7 +80,7 @@ function Coins({ pick, wide, widen }: { pick: () => void; wide: boolean; widen: 
     {qa.say}{s.coinsError && <p className="note bad">{s.coinsError}</p>}
     {wide && !found && !starred && cards.length > 0 && <div className="spots">{cards.map(([tag, c, foot]) => <button key={tag} className={isOurs(c) ? 'spot us' : 'spot'} onClick={() => { store.coin = c; store.bump(); pick() }}>
       <small>{isOurs(c) && <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 3h6l-1 6 4 4v2H6v-2l4-4-1-6ZM12 15v6" /></svg>}{tag}</small><span className="spot-b"><Pic c={c} /><span className="sym"><b>{c.symbol}</b><small>{c.name}</small></span><Chg v={c.change24hPct} /></span><span className="spot-f"><b>{price(c.priceUsd)}</b><span>{foot}</span></span></button>)}</div>}
-    {wide && <div className="wth"><span>Coin</span>{th('Price')}{th('Market cap', 'mcap')}{th('Volume 24h', 'volume')}{th('Volume 1h', 'trending')}{th('Liquidity')}{th('24h', 'gainers', 'losers')}<span /></div>}
+    {wide && <div className="wth"><span>Coin</span>{th('Price')}{th('Market cap', 'mcap')}{th('Volume 24h', 'volume')}{th('Volume 6h', 'trending')}{th('Liquidity')}{th('24h', 'gainers', 'losers')}<span /></div>}
     {!wide && !found && !starred && ORDER_NOTE[s.sort] && <p className="order">{ORDER_NOTE[s.sort]}</p>}
     <ul onPointerEnter={e => { if (e.pointerType === 'mouse') { held.current = list.map(c => c.address); hold(true) } }} onPointerLeave={() => hold(false)} onScroll={e => { const u = e.currentTarget; if (!found && !starred && u.scrollTop + u.clientHeight > u.scrollHeight - 400) void store.loadMore() }}>{shown.map(c => <Row key={c.address} by={found || starred ? 'mcap' : s.sort} c={c} on={!!s.coin && same(c.address, s.coin.address)} wide={wide} share={c.volume24hUsd / top} quick={s.seed ? quick : ''} off={!!s.step || !toWei(quick)} busy={busy === c.address} open={() => { store.coin = c; store.bump(); pick() }} buy={() => quickBuy(c)} />)}
       {!found && !starred && s.more && <li className="note more">Loading more coins</li>}
@@ -128,7 +129,7 @@ function useShared<T>(key: string, init: () => T): [T, (v: T) => void] {
 }
 const SearchIcon = () => <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5" /><path d="m16 16 4 4" /></svg>
 const Bolt = () => <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M13 3 5 14h6l-1 7 8-11h-6l1-7Z" /></svg>
-const ORDER_NOTE: Partial<Record<Sort, string>> = { trending: 'Most traded in the last hour', volume: 'Most traded in 24 hours', new: 'Newest first', gainers: 'Biggest rise in 24 hours', losers: 'Biggest fall in 24 hours', mcap: 'Biggest market cap first' }
+const ORDER_NOTE: Partial<Record<Sort, string>> = { trending: 'Most traded in the last 6 hours', volume: 'Most traded in 24 hours', new: 'Newest first', gainers: 'Biggest rise in 24 hours', losers: 'Biggest fall in 24 hours', mcap: 'Biggest market cap first' }
 const SORT_NAMES: Record<string, string> = { trending: 'Hot', volume: 'Volume', new: 'New', gainers: 'Gainers', losers: 'Losers', mcap: 'Market cap' }
 /** Search and quick buy, as they sit in the top bar on a wide screen. */
 function TopSearch() {
@@ -148,30 +149,33 @@ const toggleWatch = (a: string) => { const w = watchPref.get(), k = a.toLowerCas
 const IVS = ['1m', '5m', '15m', '1h', '4h', '1d']
 type Bar = { o: number; h: number; l: number; c: number; v: number }
 function Chart({ coin }: { coin: Coin }) {
-  const s = useStore(), box = useRef<HTMLDivElement>(null), sr = useRef<ISeriesApi<'Area'> | null>(null), [pref, setPref] = useState(chartPref.get), { unit, cur } = pref, mode = useMode(), mn = mode === 'midnight', dk = mn /* the chart sits on a white card in light and dark alike */, [iv, setIv] = useState('1m'), first = useRef<number | null>(null), [msg, setMsg] = useState(''), [leg, setLeg] = useState<Bar | null>(null), last = useRef<Bar | null>(null)
+  const s = useStore(), box = useRef<HTMLDivElement>(null), sr = useRef<ISeriesApi<'Area'> | null>(null), [pref, setPref] = useState(chartPref.get), { unit, cur } = pref, mode = useMode(), mn = mode === 'midnight', dk = mn /* the chart sits on a white card in light and dark alike */, [iv, setIv] = useState('5m'), first = useRef<number | null>(null), [msg, setMsg] = useState(''), [leg, setLeg] = useState<Bar | null>(null), dot = useRef<HTMLElement>(null), last = useRef<Bar | null>(null)
   useEffect(() => {
     const el = box.current!; let live = true
     const sup = big(coin.supply) || 1, VK = cur === 'usd' ? coin.quote.usd : 1, M = VK * (unit === 'mcap' ? sup : 1)
-    const INK = mn ? '#e8ecf6' : dk ? '#f0e9ec' : '#1a0f14', inkA = (a: number) => mn ? `rgba(232,236,246,${a})` : dk ? `rgba(240,233,236,${a})` : `rgba(26,15,20,${a})`, UPV = inkA(dk ? .18 : .13), DNV = dk ? 'rgba(247,141,177,.45)' : 'rgba(247,141,177,.35)'
+    const INK = mn ? '#e8ecf6' : dk ? '#f0e9ec' : '#1a0f14', inkA = (a: number) => mn ? `rgba(232,236,246,${a})` : dk ? `rgba(240,233,236,${a})` : `rgba(26,15,20,${a})`, UPV = 'rgba(242,96,143,.26)', DNV = inkA(.1)
     // One number of decimals for the whole axis, picked from the coin's price.
     const p0 = +coin.price * M > 0 ? +coin.price * M : 1, dp = p0 >= 1 ? 2 : Math.min(14, Math.floor(-Math.log10(p0)) + 3)
     const ch = createChart(el, {
       autoSize: true,
       layout: { background: { type: ColorType.Solid, color: 'transparent' }, textColor: mn ? '#7d879e' : dk ? '#8f7f87' : '#9a8a92', fontFamily: "'Sorien Text','Geist Variable'", fontSize: 12, attributionLogo: false },
-      grid: { vertLines: { visible: false }, horzLines: { color: inkA(.05) } },
+      grid: { vertLines: { visible: false }, horzLines: { visible: false } },
       crosshair: { mode: CrosshairMode.Normal, vertLine: { color: inkA(.22), width: 1, style: LineStyle.Dashed, labelBackgroundColor: mn ? '#26304a' : dk ? '#3a2b32' : '#1a0f14' }, horzLine: { color: inkA(.22), width: 1, style: LineStyle.Dashed, labelBackgroundColor: mn ? '#26304a' : dk ? '#3a2b32' : '#1a0f14' } },
-      rightPriceScale: { borderVisible: false, scaleMargins: { top: .1, bottom: .24 } },
-      timeScale: { borderVisible: false, timeVisible: true, barSpacing: 11, minBarSpacing: 4, rightOffset: 4 },
+      rightPriceScale: { borderVisible: false, scaleMargins: { top: .12, bottom: .2 } },
+      timeScale: { borderVisible: false, timeVisible: true, minBarSpacing: 1.5, rightOffset: 0, fixLeftEdge: true, fixRightEdge: true, lockVisibleTimeRangeOnResize: true },
       handleScale: { axisPressedMouseMove: { time: true, price: false } },
     })
-    // One ink line over a pink wash, like the brand's glass.
-    const ser = ch.addAreaSeries({ lineColor: INK, lineWidth: 2, topColor: dk ? 'rgba(247,141,177,.32)' : 'rgba(247,141,177,.42)', bottomColor: 'rgba(247,141,177,0)', crosshairMarkerRadius: 4.5, crosshairMarkerBorderColor: mn ? '#0c1120' : dk ? '#1c1217' : '#fff', crosshairMarkerBackgroundColor: INK, lineType: LineType.Simple, priceLineColor: '#f27aa3', priceLineStyle: LineStyle.Dotted, priceFormat: { type: 'custom', formatter: (n: number) => (unit === 'mcap' ? num(n) : n.toFixed(dp)), minMove: unit === 'mcap' ? 0.01 : 1e-14 } })
+    // One soft pink line that runs edge to edge. The view can't be dragged past the first or the last trade.
+    const ser = ch.addAreaSeries({ lineColor: '#f2608f', lineWidth: 3, topColor: dk ? 'rgba(247,141,177,.38)' : 'rgba(247,141,177,.5)', bottomColor: 'rgba(247,141,177,0)', crosshairMarkerRadius: 4.5, crosshairMarkerBorderColor: mn ? '#0c1120' : dk ? '#1c1217' : '#fff', crosshairMarkerBackgroundColor: INK, lineType: LineType.Curved, priceLineColor: '#f7a9c3', priceLineStyle: LineStyle.Dotted, priceFormat: { type: 'custom', formatter: (n: number) => (unit === 'mcap' ? num(n) : n.toFixed(dp)), minMove: unit === 'mcap' ? 0.01 : 1e-14 } })
     sr.current = ser
     const vol = ch.addHistogramSeries({ priceScaleId: 'v', priceFormat: { type: 'volume' }, lastValueVisible: false, priceLineVisible: false })
-    ch.priceScale('v').applyOptions({ scaleMargins: { top: .82, bottom: 0 } })
-    const bars = new Map<number, Bar>()
+    ch.priceScale('v').applyOptions({ scaleMargins: { top: .88, bottom: 0 } })
+    const bars = new Map<number, Bar>(), now = { t: 0 }
+    // The live end of the line.
+    const pulse = () => { const d = dot.current; if (!d || !live) return; const x = now.t ? ch.timeScale().timeToCoordinate(now.t as never) : null, y = last.current ? ser.priceToCoordinate(last.current.c) : null; d.style.display = x == null || y == null ? 'none' : ''; if (x != null && y != null) d.style.transform = `translate(${x}px,${y}px)` }
+    ch.timeScale().subscribeVisibleLogicalRangeChange(() => requestAnimationFrame(pulse)); const leave = () => { ch.clearCrosshairPosition(); setLeg(null) }; el.addEventListener('mouseleave', leave); const ro = new ResizeObserver(() => requestAnimationFrame(pulse)); ro.observe(el)
     let hover = false
-    ch.subscribeCrosshairMove(p => { const b = p.time != null ? bars.get(p.time as number) : undefined; hover = !!b; setLeg(b ?? last.current) })
+    ch.subscribeCrosshairMove(p => { const b = p.time != null ? bars.get(p.time as number) : undefined; hover = !!b; setLeg(b ?? null) })
     // Each trade moves the line the moment it lands, between full reloads.
     const onFresh = (e: Event) => {
       const d = (e as CustomEvent<Fresh>).detail; if (d.coin !== coin.address.toLowerCase() || !bars.size) return
@@ -181,9 +185,8 @@ function Chart({ coin }: { coin: Coin }) {
         if (!p || time < lastT) continue
         const b = bars.get(time) ?? { o: last.current?.c ?? p, h: p, l: p, c: p, v: 0 }
         b.h = Math.max(b.h, p); b.l = Math.min(b.l, p); b.c = p; b.v += v; bars.set(time, b); last.current = b
-        ser.update({ time: time as never, value: p }); vol.update({ time: time as never, value: b.v, color: b.c >= b.o ? UPV : DNV })
+        ser.update({ time: time as never, value: p }); now.t = time; requestAnimationFrame(pulse); vol.update({ time: time as never, value: b.v, color: b.c >= b.o ? UPV : DNV })
       }
-      if (!hover) setLeg({ ...last.current! })
     }
     bus.addEventListener('fresh', onFresh)
     const load = async (fit: boolean) => {
@@ -199,12 +202,12 @@ function Chart({ coin }: { coin: Coin }) {
         bars.clear(); for (const r of rows) bars.set(r.time, r)
         ser.setData(rows.map(r => ({ time: r.time as never, value: r.c })))
         vol.setData(rows.map(r => ({ time: r.time as never, value: r.v, color: r.c >= r.o ? UPV : DNV })))
-        first.current = rows[0]?.c ?? null; last.current = rows.at(-1) ?? null; setLeg(l => l ?? last.current)
-        setMsg(c.length ? '' : 'No trades in this range yet'); if (fit) { if (rows.length < 90) ch.timeScale().fitContent(); else ch.timeScale().scrollToRealTime() }
+        first.current = rows[0]?.c ?? null; last.current = rows.at(-1) ?? null; now.t = rows.at(-1)?.time ?? 0
+        setMsg(c.length ? '' : 'No trades in this range yet'); if (fit) { if (rows.length <= 120) ch.timeScale().fitContent(); else ch.timeScale().setVisibleLogicalRange({ from: rows.length - 120, to: rows.length - 1 }) } requestAnimationFrame(() => requestAnimationFrame(pulse))
       } catch { if (live) setMsg('The chart is not loading. Retrying.') }
     }
     void load(true); const t = setInterval(() => void load(false), iv === '1m' ? 30_000 : 60_000)
-    return () => { live = false; clearInterval(t); bus.removeEventListener('fresh', onFresh); sr.current = null; ch.remove() }
+    return () => { live = false; clearInterval(t); bus.removeEventListener('fresh', onFresh); sr.current = null; el.removeEventListener('mouseleave', leave); ro.disconnect(); ch.remove() }
   }, [coin.address, iv, mode, unit, cur])
   useEffect(() => { const f = (e: Event) => setIv((e as CustomEvent<string>).detail); bus.addEventListener('iv', f); return () => bus.removeEventListener('iv', f) }, [])
   const [stream] = useShared('stream', streamPref.get)
@@ -223,14 +226,12 @@ function Chart({ coin }: { coin: Coin }) {
   return <div className="chart">
     <div className="chart-top">
       <div className="seg ivs" role="group" aria-label="Candle size">{IVS.map(x => <button key={x} aria-pressed={x === iv} onClick={() => setIv(x)}>{x}</button>)}</div>
-      {leg && <p className="ohlc"><span>{unit === 'mcap' ? 'Mcap' : 'Price'} <b>{show(leg.c)}</b></span>{first.current ? <span>This view <b className={leg.c >= first.current ? 'upc' : 'down'}>{leg.c >= first.current ? '+' : ''}{(((leg.c - first.current) / first.current) * 100).toFixed(2)}%</b></span> : null}<span>High <b>{show(leg.h)}</b></span><span>Low <b>{show(leg.l)}</b></span>{leg.v > 0 && <span>Vol <b>{vol(leg.v)}</b></span>}</p>}
       <div className="views"><div className="seg ivs" role="group" aria-label="Show">{(['price', 'mcap'] as Unit[]).map(x => <button key={x} aria-pressed={unit === x} onClick={() => pick({ unit: x })}>{x === 'price' ? 'Price' : 'Mcap'}</button>)}</div>
         <div className="seg ivs" role="group" aria-label="In">{(['usd', 'eth'] as Cur[]).map(x => <button key={x} aria-pressed={cur === x} onClick={() => pick({ cur: x })}>{x === 'usd' ? 'USD' : 'ETH'}</button>)}</div></div>
       {held > 0 && entry != null && <p className={`pnl money ${pnlH >= 0 ? 'up' : 'down'}`} title="Worked out on this device. Nobody else sees it.">Your P&L <b>{pnlH >= 0 ? '+' : '−'}{cur === 'usd' ? fiat(Math.abs(pnlH) * coin.quote.usd) : `${num(Math.abs(pnlH))} ETH`}</b> <i>{pnlPct >= 0 ? '+' : ''}{pnlPct.toFixed(1)}%</i><button className="flexit" onClick={() => setFlex({ symbol: coin.symbol, pct: pnlPct })}>Flex</button></p>}
       {flex && <FlexCard flex={flex} close={() => setFlex(null)} />}
-      <a className="credit" href="https://www.tradingview.com/" target="_blank" rel="noreferrer">Chart by TradingView</a>
     </div>
-    <div className="plot-wrap"><Wordmark className="mark" aria-hidden="true" /><div className="plot" ref={box} /></div>{msg && <p className="note over">{msg}</p>}
+    <div className="plot-wrap"><div className="plot" ref={box} /><i className="live" ref={dot} style={{ display: 'none' }} />{leg && <p className="ohlc"><b>{show(leg.c)}</b>{first.current ? <span className={leg.c >= first.current ? 'upc' : 'down'}>{leg.c >= first.current ? '+' : ''}{(((leg.c - first.current) / first.current) * 100).toFixed(1)}%</span> : null}{leg.v > 0 && <span>{vol(leg.v)} traded</span>}</p>}</div>{msg && <p className="note over">{msg}</p>}<a className="credit" href="https://www.tradingview.com/" target="_blank" rel="noreferrer">Chart by TradingView</a>
   </div>
 }
 
@@ -277,19 +278,21 @@ function useAlerts() {
   return msg ? <p className="toast" role="status" onClick={() => setMsg('')}>{msg}</p> : null
 }
 
-/** How the price moved over 5 minutes, an hour, six hours and a day. */
+/** How the price moved over 5 minutes, an hour, six hours and a day, each with the line it drew. */
 function Changes({ coin }: { coin: Coin }) {
-  const [ch, set] = useState<(number | null)[]>([null, null, null])
+  const [ln, set] = useState<number[][]>([])
   useEffect(() => {
-    let live = true
-    const f = () => store.candles(coin.address, '5m').then(c => {
-      if (!live || !c.length) return; const now = +c[c.length - 1].close
-      const back = (n: number) => { const x = c[c.length - 1 - n]; return x ? (now / +x.open - 1) * 100 : c.length ? (now / +c[0].open - 1) * 100 : null }
-      set([back(0), back(11), back(71)])
-    }).catch(() => {})
+    let live = true; set([])
+    // A quiet coin has gaps between candles. The last price is carried across them, so every line covers its whole window.
+    const window_ = (c: { t: number; open: string; close: string }[], step: number, secs: number) => { const xs = [...c].sort((a, b) => a.t - b.t), from = Date.now() - secs * 1000, out: number[] = []; let k = 0, last = +(xs[0]?.open ?? 0); while (k < xs.length && xs[k].t < from) last = +xs[k++].close
+      out.push(last); for (let t = from + step * 1000; t <= Date.now() + 1; t += step * 1000) { while (k < xs.length && xs[k].t <= t) last = +xs[k++].close; out.push(last) } while (k < xs.length) last = +xs[k++].close; out[out.length - 1] = last; return out }
+    const f = () => Promise.all([store.candles(coin.address, '1m'), store.candles(coin.address, '5m')]).then(([a, b]) => { if (live && b.length) set([window_(a.length ? a : b, 30, 300), window_(a.length ? a : b, 120, 3600), window_(b, 600, 21600), window_(b, 2400, 86400)]) }).catch(() => {})
     void f(); const t = setInterval(f, 30_000); return () => { live = false; clearInterval(t) }
   }, [coin.address])
-  return <dl className="changes">{(['5m', '1h', '6h'] as const).map((l, i) => <div key={l}><dt>{l}</dt><dd><Chg v={ch[i]} /></dd></div>)}<div><dt>24h</dt><dd><Chg v={coin.change24hPct} /></dd></div></dl>
+  return <dl className="moves">{(['5m', '1h', '6h', '24h'] as const).map((l, i) => {
+    const xs = ln[i] ?? [], v = i === 3 && coin.change24hPct != null ? coin.change24hPct : xs.length > 1 && xs[0] ? (xs[xs.length - 1] / xs[0] - 1) * 100 : null, lo = Math.min(...xs), hi = Math.max(...xs), flat = !(hi > lo), at = (x: number, k: number) => [(k / (xs.length - 1)) * 100, flat ? 16 : 28 - ((x - lo) / (hi - lo)) * 24], d = xs.length > 1 ? xs.map((x, k) => `${k ? 'L' : 'M'}${at(x, k).map(n => n.toFixed(1)).join(' ')}`).join('') : ''
+    return <div key={l} className={v == null ? '' : v >= 0 ? 'up' : 'down'}><dt>{l}</dt><dd>{v == null ? '…' : `${v >= 0 ? '+' : ''}${Math.abs(v) >= 100 ? v.toFixed(0) : v.toFixed(1)}%`}</dd>
+      {d && <svg viewBox="0 0 100 32" preserveAspectRatio="none" aria-hidden="true"><path className="f" d={`${d}L100 32L0 32Z`} /><path d={d} vectorEffect="non-scaling-stroke" /></svg>}</div> })}</dl>
 }
 
 const age = (t?: number) => (t ? ago(t) : '')
@@ -418,19 +421,15 @@ function Wallet({ go }: { go: (t: (typeof TABS)[number]) => void }) {
   const moved = rows.reduce((a, r) => a + (r.c?.change24hPct != null ? r.v - r.v / (1 + r.c.change24hPct / 100) : 0), 0)
   const leaving = s.tickets.filter(t => t.state === 'waiting').reduce((a, t) => a + Number(t.size), 0)
   const split = total > 0 ? cashUsd / total : 1
-  const [seen, setSeen] = useState(false) // shows the balance the way an outsider reading the chain would: not at all
-  return <div className={seen ? 'card ink wallet seen' : 'card ink wallet'}>
-    <Seal s={220} className="w-mark" aria-hidden="true" />
-    <div className="w-top"><small>Shielded balance</small>{k > 0 && <span className="w-k">ETH {usd(k)}</span>}</div>
-    <p className="w-total money" aria-hidden={seen}>{k ? fiat(total) : `${amt(cash)} ETH`}</p>
-    <p className="w-sub">{seen ? <span>The chain sees the vault's total, not your share of it.</span> : <span className="money">{amt(cash)} ETH free to trade</span>}{coinsUsd > 0 && moved !== 0 && <span className={moved > 0 ? 'up' : 'down'}>{moved > 0 ? '+' : '−'}{fiat(Math.abs(moved))} today</span>}</p>
+  return <div className="card ink wallet">
+    <div className="w-top"><small>Shielded balance</small></div>
+    <p className="w-total money">{k ? fiat(total) : `${amt(cash)} ETH`}</p>
+    <p className="w-sub"><span className="money">{amt(cash)} ETH free to trade</span>{coinsUsd > 0 && moved !== 0 && <span className={moved > 0 ? 'up' : 'down'}>{moved > 0 ? '+' : '−'}{fiat(Math.abs(moved))} today</span>}</p>
     {rows.length > 0 && <><div className="w-split" aria-label={`${Math.round(split * 100)}% in ETH`}><i style={{ width: `${split * 100}%` }} /><i style={{ width: `${(1 - split) * 100}%` }} /></div>
       <div className="w-legend"><span><i className="a" />ETH {Math.round(split * 100)}%</span><span><i className="b" />Coins {Math.round((1 - split) * 100)}%</span></div>
       <ul className="w-coins">{rows.slice(0, 4).map(r => <li key={r.t}><button onClick={() => { if (r.c) { store.coin = r.c; store.bump() } }}>{r.c ? <Pic c={r.c} /> : <span className="pic">?</span>}<b>{r.c?.symbol ?? short(r.t)}</b><span className="money">{amt(r.b)}</span><em className="money">{usd(r.v)}</em></button></li>)}</ul></>}
     {leaving > 0 && <button className="w-ferry" onClick={() => go('Withdraw')}><span className="dot" />{num(leaving)} ETH waiting for the next ferry</button>}
-    {s.info && <p className="w-vault"><span>Vault</span><span className="money">{amt(s.info.exposure)} of {amt(s.info.cap)} ETH</span></p>}
     <div className="two"><button onClick={() => go('Deposit')}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M6 13l6 6 6-6" /></svg>Deposit</button><button onClick={() => go('Withdraw')}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V5M6 11l6-6 6 6" /></svg>Withdraw</button></div>
-    <label className="w-chain"><span>See it as the chain does</span><input type="checkbox" role="switch" checked={seen} onChange={e => setSeen(e.target.checked)} /><i aria-hidden="true" /></label>
   </div>
 }
 
@@ -443,8 +442,10 @@ function Holdings({ notes, title }: { notes?: typeof store.notes; title?: string
 
 const ago = (t: number) => { const s = Math.max(0, Math.round((Date.now() - t) / 1000)); return s < 60 ? `${s}s` : s < 3600 ? `${Math.floor(s / 60)}m` : s < 86400 ? `${Math.floor(s / 3600)}h` : `${Math.floor(s / 86400)}d` }
 /** The technical column: market numbers, who holds it, and every trade as it lands. */
-function Market({ coin }: { coin: Coin }) {
-  const s = useStore(), [trades, setTrades] = useState<Trade[] | null>(null), [holders, setHolders] = useState<Holder[] | null>(null), seen = useRef(new Set<number>()), [, tick] = useState(0), [win, setWin] = useState<'5m' | '1h' | 'all'>('1h'), [only, setOnly] = useState<'all' | 'big' | 'dev'>('all')
+type DockTab = 'pos' | 'trades' | 'holders' | 'act' | 'rec' | 'about'
+/** Everything under the chart in one place: what you hold, who is trading it, who holds it, and the facts. */
+function Dock({ coin, go }: { coin: Coin; go: (t: (typeof TABS)[number]) => void }) {
+  const s = useStore(), [trades, setTrades] = useState<Trade[] | null>(null), [holders, setHolders] = useState<Holder[] | null>(null), seen = useRef(new Set<number>()), [, tick] = useState(0), [sel, setSel] = useState<DockTab | null>(null), [only, setOnly] = useState<'all' | 'big' | 'dev'>('all')
   useEffect(() => {
     let live = true; seen.current = new Set(); setTrades(null); setHolders(null)
     let known: Set<number> | null = null
@@ -464,39 +465,31 @@ function Market({ coin }: { coin: Coin }) {
   const k = coin.quote.usd, supply = big(coin.supply), burned = big(coin.burned), stage = coin.graduation, top = (holders ?? []).reduce((a, h) => a + h.pct, 0)
   const vault = s.vaultAddrs, dev = coin.creator?.toLowerCase(), isDev = (t: Trade) => !!dev && t.sender.toLowerCase() === dev
   const usdOf = (t: Trade) => big(t.quoteAmount) * k
-  const span = { '5m': 300_000, '1h': 3_600_000, all: Infinity }[win], inWin = (trades ?? []).filter(t => Date.now() - t.t <= span)
+  const inWin = trades ?? []
   const bv = inWin.filter(t => t.isBuy).reduce((a, t) => a + usdOf(t), 0), sv = inWin.filter(t => !t.isBuy).reduce((a, t) => a + usdOf(t), 0), flow = bv + sv ? bv / (bv + sv) : .5
-  const covers = !trades?.length || win === 'all' || trades.length < 100 || Date.now() - trades[trades.length - 1].t >= span
   // A trade counts as big when it is in the top tenth of recent sizes, and at least $50.
   const sizes = (trades ?? []).map(usdOf).sort((a, b) => b - a), bigAt = Math.max(50, sizes[Math.floor(sizes.length / 10)] ?? 50)
   const devHold = holders?.find(h => h.isCreator), devSells = (trades ?? []).filter(t => isDev(t) && !t.isBuy), devSold = devSells.reduce((a, t) => a + usdOf(t), 0)
   const shown = (trades ?? []).filter(t => only === 'all' || (only === 'big' ? usdOf(t) >= bigAt : isDev(t)))
   const fresh = (id: number) => { const n = !seen.current.has(id); seen.current.add(id); return n }
-  return <section className="market" aria-label="Market">
-    <div className="blk"><h4>Market</h4><dl className="kv">
-      <div><dt>Market cap</dt><dd>{usd(coin.marketCapUsd)}</dd></div><div><dt>Volume 24h</dt><dd>{usd(coin.volume24hUsd)}</dd></div>
-      <div><dt>Volume 1h</dt><dd>{coin.volume1hUsd != null ? usd(coin.volume1hUsd) : '…'}</dd></div><div><dt>Traders 1h</dt><dd>{coin.traders1h ?? '…'}</dd></div>
-      <div><dt>Holders</dt><dd>{coin.holders != null ? coin.holders.toLocaleString() : '…'}</dd></div><div><dt>Swaps 24h</dt><dd>{coin.swaps != null ? num(coin.swaps) : '…'}</dd></div>
-      <div><dt>Supply</dt><dd>{supply ? num(supply - burned) : '…'}</dd></div><div><dt>Burned</dt><dd>{supply ? `${((burned / supply) * 100).toFixed(1)}%` : '…'}</dd></div>
-      <div><dt>Age</dt><dd>{coin.launchedAt ? ago(coin.launchedAt) : '…'}</dd></div><div><dt>Contract</dt><dd><Copy text={coin.address}>{short(coin.address)}</Copy></dd></div>
-    </dl>
-    {stage && <div className="stage-bar"><p><span>{stage.stage === 'graduated' ? 'Graduated' : 'Bonding curve'}</span><b>{(stage.progressBps / 100).toFixed(0)}%</b></p><i><em style={{ width: `${stage.progressBps / 100}%` }} /></i></div>}</div>
-    <div className="blk"><h4>Safety<small>facts, not advice</small></h4><dl className="kv safe">
-      <div><dt>Dev holds</dt><dd>{holders ? devHold ? `${devHold.pct.toFixed(2)}%` : holders.length ? `Not in top ${holders.length}` : '…' : '…'}</dd></div>
-      <div><dt>Dev sold</dt><dd className={devSold > 0 ? 'warn' : ''}>{trades ? devSold > 0 ? `${usd(devSold)} in ${devSells.length}` : 'None seen' : '…'}</dd></div>
-      <div><dt>Top 10 own</dt><dd className={top > 50 ? 'warn' : ''}>{holders?.length ? `${top.toFixed(1)}%` : '…'}</dd></div>
-      <div><dt>Liquidity</dt><dd className={coin.liquidityUsd != null && coin.liquidityUsd < 2000 ? 'warn' : ''}>{coin.liquidityUsd != null ? usd(coin.liquidityUsd) : '…'}</dd></div>
-      <div><dt>Creator</dt><dd>{coin.creator ? <Copy text={coin.creator}>{short(coin.creator)}</Copy> : '…'}</dd></div>
-    </dl></div>
-    <div className="blk"><h4>Top holders<small>{holders?.length ? `top ${holders.length} own ${top.toFixed(1)}%` : ''}</small></h4>
-      {holders?.length ? <><div className="hbar">{holders.map(h => <i key={h.address} style={{ flexGrow: h.pct }} title={`${h.pct.toFixed(2)}%`} />)}<b style={{ flexGrow: Math.max(0, 100 - top) }} /></div>
-        <ul className="hl">{holders.slice(0, 5).map((h, i) => <li key={h.address}><span>{i + 1}</span><code>{short(h.address)}</code>{h.isCreator && <em>dev</em>}<b>{h.pct.toFixed(2)}%</b></li>)}</ul></> : <p className="empty">{holders ? 'No holder data.' : 'Loading'}</p>}</div>
-    <div className="blk tape"><h4 className="fl-h">Buys and sells<span className="seg mini-seg" role="group" aria-label="Window">{(['5m', '1h', 'all'] as const).map(x => <button key={x} aria-pressed={win === x} onClick={() => setWin(x)}>{x === 'all' ? 'All' : x}</button>)}</span></h4>
-      <div className="flow"><i style={{ width: `${flow * 100}%` }} /></div><p className="flow-l"><span>{usd(bv)} bought</span><span>{usd(sv)} sold</span></p>
-      {!covers && <p className="empty">Only the last 100 trades are counted, which is less than this window.</p>}
-      <h4>Trades<span className="seg mini-seg" role="group" aria-label="Show trades">{(['all', 'big', 'dev'] as const).map(x => <button key={x} aria-pressed={only === x} onClick={() => setOnly(x)}>{x === 'all' ? 'All' : x === 'big' ? 'Big' : 'Dev'}</button>)}</span></h4>
-      {shown.length ? <ul>{shown.slice(0, 30).map(t => { const ours = vault.includes(t.sender.toLowerCase()), d = isDev(t), w = usdOf(t) >= bigAt; return <li key={t.id} className={[fresh(t.id) && seen.current.size > (trades?.length ?? 0) ? 'new' : '', w ? 'whale' : ''].join(' ')}>
-        <span className={t.isBuy ? 'buy' : 'sell'}>{t.isBuy ? 'Buy' : 'Sell'}</span><b>{usd(usdOf(t))}</b><code>{ours ? <em>Sorien</em> : d ? <em className="dev">Dev</em> : short(t.sender)}</code><time>{ago(t.t)}</time></li> })}</ul> : <p className="empty">{trades ? only === 'dev' ? 'No dev trades in the last 100.' : only === 'big' ? 'No big trades lately.' : 'No trades yet.' : 'Loading'}</p>}</div>
+  const holds = s.notes.some(n => !same(n.token, ETH)), at: DockTab = sel ?? (holds ? 'pos' : 'trades'), n = s.tickets.length + s.log.length
+  const tabs: [DockTab, string, number?][] = [['pos', 'Positions', new Set(s.notes.filter(n => !same(n.token, ETH)).map(n => n.token.toLowerCase())).size], ['trades', 'Trades'], ['holders', 'Holders'], ['act', 'Activity', n], ['rec', 'Record'], ['about', 'About']]
+  const glance = <dl className="kv"><div><dt>Market cap</dt><dd>{usd(coin.marketCapUsd)}</dd></div><div><dt>Volume 24h</dt><dd>{usd(coin.volume24hUsd)}</dd></div>
+    <div><dt>Liquidity</dt><dd className={coin.liquidityUsd != null && coin.liquidityUsd < 2000 ? 'warn' : ''}>{coin.liquidityUsd != null ? usd(coin.liquidityUsd) : '…'}</dd></div><div><dt>Holders</dt><dd>{coin.holders != null ? coin.holders.toLocaleString() : '…'}</dd></div>
+    <div><dt>Top 10 own</dt><dd className={top > 50 ? 'warn' : ''}>{holders?.length ? `${top.toFixed(1)}%` : '…'}</dd></div><div><dt>Dev holds</dt><dd>{holders ? devHold ? `${devHold.pct.toFixed(1)}%` : holders.length ? 'Not in top 10' : '…' : '…'}</dd></div>
+    <div><dt>Dev sold</dt><dd className={devSold > 0 ? 'warn' : ''}>{trades ? devSold > 0 ? usd(devSold) : 'None seen' : '…'}</dd></div><div><dt>Burned</dt><dd>{supply ? `${((burned / supply) * 100).toFixed(1)}%` : '…'}</dd></div>
+    <div><dt>Age</dt><dd>{coin.launchedAt ? ago(coin.launchedAt) : '…'}</dd></div><div><dt>Contract</dt><dd><Copy text={coin.address}>{short(coin.address)}</Copy></dd></div></dl>
+  return <section className="dock" aria-label="Details">
+    <div className="dock-l"><div className="tabs" role="tablist">{tabs.map(([k, l, c]) => <button key={k} role="tab" className={k === 'about' ? 'narrow' : ''} aria-selected={at === k} onClick={() => setSel(k)}>{l}{c ? <i>{c}</i> : null}</button>)}
+        {at === 'trades' && <span className="seg mini-seg" role="group" aria-label="Show trades">{(['all', 'big', 'dev'] as const).map(x => <button key={x} aria-pressed={only === x} onClick={() => setOnly(x)}>{x === 'all' ? 'All' : x === 'big' ? 'Big' : 'Dev'}</button>)}</span>}</div>
+      <div className="dock-b" role="tabpanel">
+        {at === 'trades' ? <div className="tape"><div className="flow" title={`${usd(bv)} bought, ${usd(sv)} sold in the last ${inWin.length} trades`}><i style={{ width: `${flow * 100}%` }} /></div><p className="flow-l"><span>{usd(bv)} bought</span><span>{usd(sv)} sold</span></p>
+          {shown.length ? <ul>{shown.slice(0, 40).map(t => { const ours = vault.includes(t.sender.toLowerCase()), d = isDev(t), w = usdOf(t) >= bigAt; return <li key={t.id} className={[fresh(t.id) && seen.current.size > (trades?.length ?? 0) ? 'new' : '', w ? 'whale' : ''].join(' ')}>
+            <span className={t.isBuy ? 'buy' : 'sell'}>{t.isBuy ? 'Buy' : 'Sell'}</span><b>{usd(usdOf(t))}</b><span className="tk">{num(big(t.tokenAmount))} {coin.symbol}</span><code>{ours ? <em>Sorien</em> : d ? <em className="dev">Dev</em> : short(t.sender)}</code><time>{ago(t.t)}</time></li> })}</ul> : <p className="empty">{trades ? only === 'dev' ? 'No dev trades in the last 100.' : only === 'big' ? 'No big trades lately.' : 'No trades yet.' : 'Loading'}</p>}</div>
+        : at === 'holders' ? holders?.length ? <><div className="hbar">{holders.map(h => <i key={h.address} style={{ flexGrow: h.pct }} title={`${h.pct.toFixed(2)}%`} />)}<b style={{ flexGrow: Math.max(0, 100 - top) }} /></div>
+          <ul className="hl two-up">{holders.slice(0, 10).map((h, i) => <li key={h.address}><span>{i + 1}</span><code>{short(h.address)}</code>{h.isCreator && <em>dev</em>}<b>{h.pct.toFixed(2)}%</b></li>)}</ul></> : <p className="empty">{holders ? 'No holder data.' : 'Loading'}</p>
+        : at === 'about' ? glance : <Positions view={at} go={go} />}</div></div>
+    <aside className="dock-r">{stage && stage.stage !== 'graduated' && <div className="stage-bar"><p><span>Bonding curve</span><b>{(stage.progressBps / 100).toFixed(0)}%</b></p><i><em style={{ width: `${stage.progressBps / 100}%` }} /></i></div>}{glance}</aside>
   </section>
 }
 
@@ -518,63 +511,80 @@ function Record({ flex }: { flex: (f: Flex) => void }) {
     <div className="rec-foot"><button className="mini" onClick={() => flex({ symbol: 'All my trades', pct })}>Flex</button><p>Network costs are already taken off. This stays on this device, so another device starts its own.</p></div></div>
 }
 
-function Positions({ go }: { go: (t: (typeof TABS)[number]) => void }) {
-  const s = useStore(), [tabv, setTab] = useState<'pos' | 'act' | 'rec'>('pos'), [flex, setFlex] = useState<Flex | null>(null)
+function Positions({ go, view: tabv }: { go: (t: (typeof TABS)[number]) => void; view: 'pos' | 'act' | 'rec' }) {
+  const s = useStore(), [flex, setFlex] = useState<Flex | null>(null)
   const gain = (c: Coin) => { const e = s.entry(c.address); return e ? (+c.price / e - 1) * 100 : null }
   const sold = s.seed ? Object.entries(s.basis).filter(([, b]) => b.qty === 0n && (b.out ?? 0n) > 0n && b.symbol).slice(-3).map(([k, b]) => ({ k, symbol: b.symbol!, pct: (Number(b.realized) / Number(b.out)) * 100 })) : []
   const rows = useMemo(() => { const m = new Map<string, bigint>(); for (const x of s.notes) m.set(x.token.toLowerCase(), (m.get(x.token.toLowerCase()) ?? 0n) + x.amount); return [...m].filter(([t]) => t !== ETH.toLowerCase()) }, [s.notes, s.v])
   const acts = [...s.tickets.map(x => ({ at: 0, text: `${x.size} ETH to ${short(x.to)}`, tag: x.state === 'waiting' ? 'On the ferry' : 'Withdrawn' })), ...s.log.slice(0, 12).map(l => ({ at: l.at, text: l.text, tag: new Date(l.at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) }))]
   return <div className="positions">
-    <div className="tabs" role="tablist"><button role="tab" aria-selected={tabv === 'pos'} onClick={() => setTab('pos')}>Positions{rows.length ? <i>{rows.length}</i> : null}</button><button role="tab" aria-selected={tabv === 'act'} onClick={() => setTab('act')}>Activity{acts.length ? <i>{acts.length}</i> : null}</button><button role="tab" aria-selected={tabv === 'rec'} onClick={() => setTab('rec')}>Record</button><span className="only">Only you can see this</span></div>
     {tabv === 'rec' ? <Record flex={setFlex} /> : tabv === 'pos' ? rows.length ? <table><thead><tr><th>Coin</th><th>Amount</th><th>Value</th><th>24h</th><th /></tr></thead><tbody>{rows.map(([t, b]) => { const c = s.coins.find(c => same(c.address, t)); return <tr key={t}>
         <td><span className="who">{c ? <Pic c={c} /> : <span className="pic">?</span>}<b>{c?.symbol ?? short(t)}</b></span></td><td className="money">{amt(b)}</td><td className="money">{c ? usd(Number(formatEther(b)) * c.priceUsd) : '…'}</td><td>{c && <Chg v={c.change24hPct} />}</td>
         <td><button className="mini" onClick={() => { if (c) { store.coin = c; store.bump(); go('Trade') } }}>Trade</button>{c && gain(c) != null && <button className="mini" onClick={() => setFlex({ symbol: c.symbol, pct: gain(c)! })}>Flex</button>}</td></tr> })}</tbody></table>
-      : s.seed && s.balance(ETH) === 0n ? <div className="first">
-          <ol><li><b>Deposit</b><span>Send {SIZES[0]} ETH to an address that's used once.</span></li><li><b>Trade</b><span>Buy any coin from inside the vault.</span></li><li><b>Leave</b><span>Withdraw alone, or together on the ferry.</span></li></ol>
-          <button className="go" onClick={() => tab('Deposit')}>Deposit {SIZES[0]} ETH</button></div>
-      : <p className="empty">{s.seed ? 'No coins yet. What you buy shows up here, and only here.' : 'Sign in to see your positions.'}</p>
+      : <p className="empty">{s.seed ? 'No coins yet. What you buy shows up here.' : 'Sign in to see your positions.'}</p>
       : acts.length ? <ul className="acts">{acts.map((x, k) => <li key={k}><span>{x.text}</span><small>{x.tag}</small></li>)}</ul> : <p className="empty">Nothing yet. Trades, withdrawals and agent moves show up here.</p>}
     {tabv === 'pos' && sold.length > 0 && <ul className="acts">{sold.map(x => <li key={x.k}><span>Sold all {x.symbol}, {x.pct >= 0 ? 'up' : 'down'} {Math.abs(x.pct).toFixed(1)}%</span><button className="mini" onClick={() => setFlex({ symbol: x.symbol, pct: x.pct })}>Flex</button></li>)}</ul>}
     {flex && <FlexCard flex={flex} close={() => setFlex(null)} />}
   </div>
 }
 
-function FerryLine() {
-  const s = useStore(), [, tick] = useState(0); useEffect(() => { const t = setInterval(() => tick(x => x + 1), 1000); return () => clearInterval(t) }, [])
-  if (!s.info) return null
-  const min = Number(s.info.minRiders), [size, on] = Object.entries(s.info.waiting).sort((a, b) => b[1] - a[1])[0] ?? ['0', 0]
-  const left = Math.max(0, s.info.nextFerry - Date.now()), mm = Math.floor(left / 60000), ss = Math.floor(left / 1000) % 60
-  return <div className="ferryline"><span className="seats" aria-hidden="true">{Array.from({ length: Math.max(min, on) }, (_, i) => <i key={i} className={i < on ? 'in' : ''} />)}</span>
-    <p><b>{on >= min ? `Leaves in ${mm}:${String(ss).padStart(2, '0')}` : on ? `${min - on} more needed` : 'Nobody on board yet'}</b><small>{on ? `${on} on board, ${formatEther(BigInt(size))} ETH each` : `It leaves once ${min} people of the same size are on board`}</small></p></div>
+/** The fixed amounts, as coins that grow with what they are worth. */
+function Coins3({ sizes, at, pick }: { sizes: string[]; at: string; pick: (x: string) => void }) {
+  const s = useStore(), k = s.coins.find(c => c.quote?.usd)?.quote.usd ?? 0
+  return <div className="discs" role="group" aria-label="Amount">{sizes.map((x, i) => <button key={x} aria-pressed={x === at} onClick={() => pick(x)}><i style={{ '--d': `${2.5 + i * .75}rem` } as React.CSSProperties} aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 2 5.500 12.300 12 16.100l6.500-3.800zM5.500 13.800 12 22l6.500-8.200L12 17.600z" /></svg></i><b>{x}</b><small>{x === 'All' ? 'everything' : k ? fiat(Number(x) * k) : 'ETH'}</small></button>)}</div>
+}
+/** The address as a picture a phone can scan: round dots, with our mark in the middle. */
+function Qr({ text }: { text: string }) {
+  const d = useMemo(() => { const q = qrcode(0, 'Q'); q.addData(text); q.make(); const n = q.getModuleCount(), out: string[] = [], eye = (r: number, c: number) => (r < 7 && c < 7) || (r < 7 && c >= n - 7) || (r >= n - 7 && c < 7), mid = (r: number, c: number) => Math.hypot(r - (n - 1) / 2, c - (n - 1) / 2) < 3.6
+    for (let r = 0; r < n; r++) for (let c = 0; c < n; c++) if (q.isDark(r, c) && !eye(r, c) && !mid(r, c)) out.push(`M${c + .5} ${r + .06}a.44 .44 0 1 1-.001 0`)
+    return { n, dots: out.join('') } }, [text])
+  const { n, dots } = d
+  return <svg className="qr" viewBox={`-1 -1 ${n + 2} ${n + 2}`} role="img" aria-label="QR code of the deposit address"><path d={dots} />{[[0, 0], [n - 7, 0], [0, n - 7]].map(([x, y]) => <g key={`${x}${y}`}><rect x={x + .5} y={y + .5} width="6" height="6" rx="1.900" fill="none" stroke="currentColor" /><rect x={x + 2} y={y + 2} width="3" height="3" rx="1" /></g>)}<g transform={`translate(${n / 2 - 2.9} ${n / 2 - 2.9})`}><Seal s={5.8} /></g></svg>
 }
 
 function Deposit() {
-  const s = useStore(), [size, setSize] = useState(SIZES[1] ?? SIZES[0]), [box, setBox] = useState<Awaited<ReturnType<typeof store.box>> | null>(null), [tx, setTx] = useState(''), [back, setBack] = useState(''), [seen, setSeen] = useState(false), a = useAction()
-  useEffect(() => { if (!seen || !s.synced) return; let live = true; const f = () => store.box().then(b => live && setBox(b)).catch(() => {}); void f(); const t = setInterval(f, 4000); return () => { live = false; clearInterval(t) } }, [seen, s.synced, s.boxIndex])
-  if (!seen) return <div className="stack"><h2>Read this before you deposit</h2><p>Sorien is new and nobody outside has checked the code. We also wrote our own proof system, using only hashes, so it doesn't depend on the curve the Ethereum Foundation warned about in December 2026.</p><p>If we made a mistake in it, someone could empty the vault, and nobody could pay you back. That is why the vault is limited to {s.info ? formatEther(s.info.cap) : 25} ETH in total. Only put in what you can lose.</p><button className="go" onClick={() => setSeen(true)}>I understand, continue</button></div>
-  const w = toWei(size), fee = s.info?.fees.enter ?? 0n, pad = fee + fee / 4n, need = w + pad, room = s.info ? s.info.cap - s.info.exposure : 0n
-  return <div className="stack"><h2>Deposit</h2><p>Pick a size. Everyone uses the same ones, so yours looks like the rest.</p>
-    <div className="seg big" role="group" aria-label="Size">{SIZES.map(x => <button key={x} aria-pressed={x === size} onClick={() => setSize(x)}>{x} ETH</button>)}</div>
-    {room < w ? <p className="note bad">The vault has no room for this size right now. It opens up as people withdraw.</p> : !box ? <p className="note">Making your address</p> : <>
-      <p>Send <b>{Number(formatEther(need)).toFixed(6)} ETH</b> on Robinhood Chain to this address. The small extra covers gas.</p>
-      <p className="addr">{box.address}</p><Copy text={box.address}>Copy address</Copy>
-      <p className="note">This address is used once, for this deposit. People can see which wallet paid it, so don't send from a wallet you want kept apart.{s.bags.length > 1 ? ' Paying into two of your accounts from the same wallet ties them together. Pay into one, then use Move ETH.' : ''}</p>
-      {box.balance >= w + fee ? <><p className="good note">{amt(box.balance)} ETH arrived.</p><label className="field"><span>Transaction hash, if asked for it</span><span className="in"><input value={tx} onChange={e => setTx(e.target.value.trim())} placeholder="0x…" /></span></label><button className="go" disabled={!!s.step} onClick={() => a.go(() => store.enter(box.i, w, tx || undefined), 'It is in your shielded balance.')}>{s.step || `Bring ${size} ETH in`}</button></> : <p className="note">Waiting for your ETH. This updates by itself.</p>}
-      {a.say}
-      {box.balance > 0n && <details><summary>Take it back instead</summary><label className="field"><span>Send it to</span><span className="in"><input value={back} onChange={e => setBack(e.target.value.trim())} placeholder="0x…" /></span></label><button disabled={!!s.step || !isAddress(back)} onClick={() => a.go(() => store.refund(box.i, back as Hex), 'Sent back.')}>Take back {amt(box.balance)} ETH</button></details>}</>}
+  const s = useStore(), [size, setSize] = useState(SIZES[1] ?? SIZES[0]), [box, setBox] = useState(() => store.readyBox()), [tx, setTx] = useState(''), [back, setBack] = useState(''), [done, setDone] = useState(''), [held, hold] = useState(''), a = useAction(), going = useRef(false)
+  useEffect(() => { if (!s.synced || done) return; let live = true; const f = () => store.box().then(b => live && setBox(b)).catch(() => {}); void f(); const t = setInterval(f, 3000); return () => { live = false; clearInterval(t) } }, [s.synced, done])
+  const w = toWei(size), fee = s.info?.fees.enter ?? 0n, need = w + fee + fee / 4n, room = s.info ? s.info.cap - s.info.exposure : 0n, got = box?.balance ?? 0n
+  const fits = s.info ? [...SIZES].reverse().find(x => toWei(x) + fee <= got && toWei(x) <= room) : undefined, enough = !!fits && toWei(fits) >= w
+  const bring = async (x: string) => { if (!box || going.current) return; going.current = true; hold(''); setSize(x); try { await store.enter(box.i, toWei(x), tx || undefined); setDone(x) } catch (e) { hold((e as Error).message) } finally { going.current = false } }
+  // Once the ETH lands it goes straight in. If they sent more than they picked, it uses the biggest amount that fits.
+  useEffect(() => { if (enough && !held && !s.step && !done) void bring(fits!) }, [enough, fits, held, s.step, done])
+  if (done) return <div className="stack money-in"><div className="landed"><Seal s={120} /><h2>{done} ETH is in.</h2><p>It's in your private balance, ready to trade.</p></div><button className="go" onClick={() => tab('Trade')}>Start trading</button><button className="quiet" onClick={() => { setDone(''); setBox(null) }}>Deposit again</button></div>
+  const step = s.step && enough ? 1 : 0, exact = Number(formatEther(need)).toFixed(6)
+  return <div className="stack money-in"><h2>Deposit</h2><Coins3 sizes={SIZES} at={size} pick={setSize} />
+    {s.info && room < w ? <p className="note bad">The vault is full for this size right now. It opens up as people withdraw.</p> : <>
+      <div className={box ? 'pass' : 'pass wait'}><div className="pass-top"><small>Send exactly</small><Tap text={exact} className="exact"><b>{exact}</b> ETH</Tap></div>
+        <div className="pass-qr">{box ? <Qr text={box.address} /> : <i />}</div>
+        {box ? <Tap text={box.address} className="pass-addr"><code>{box.address.slice(2).match(/.{1,4}/g)!.map((x, i, l) => <span key={i} className={i === 0 || i === l.length - 1 ? 'k' : ''}>{i === 0 ? '0x' : ''}{x}</span>)}</code></Tap> : <p className="pass-addr">Getting your address</p>}</div>
+      <div className="rail3" data-at={step}><span>{got > 0n && !enough ? `${amt(got)} ETH arrived` : enough ? 'Arrived' : 'Waiting for your ETH'}</span><i /><span>{step ? s.step : 'Into the vault'}</span></div>
+      {got > 0n && !enough && <p className="note">{num(Number(formatEther(need - got)))} ETH more and {size} goes in.{fits ? <> <button className="quiet" onClick={() => void bring(fits)}>Bring in {fits} instead</button></> : null}</p>}
+      {held && <><p className="note bad" role="alert">{held}</p>{/hash/i.test(held) && <label className="field"><span>Transaction hash</span><span className="in"><input value={tx} onChange={e => setTx(e.target.value.trim())} placeholder="0x…" /></span></label>}<button className="go" disabled={!!s.step} onClick={() => void bring(fits ?? size)}>Try again</button></>}
+      <p className="note fine">Robinhood Chain only. The address works once, and people can see which wallet paid it. Sorien is an unaudited alpha, so start small.{s.bags.length > 1 ? ' Fund your other accounts with Move ETH, so they stay apart.' : ''}</p>
+      {got > 0n && !s.step && (!enough || held) && <details><summary>Take it back instead</summary><label className="field"><span>Send it to</span><span className="in"><input value={back} onChange={e => setBack(e.target.value.trim())} placeholder="0x…" /></span></label><button disabled={!isAddress(back)} onClick={() => a.go(() => store.refund(box!.i, back as Hex), 'Sent back.')}>Take back {amt(got)} ETH</button></details>}{a.say}</>}
   </div>
+}
+/** Anything worth copying, copied by tapping it. */
+function Tap({ text, className, children }: { text: string; className: string; children: ReactNode }) {
+  const [ok, set] = useState(false)
+  return <button className={`tap ${className}${ok ? ' ok' : ''}`} onClick={() => { void copy(text); set(true); setTimeout(() => set(false), 1400) }}><span>{children}</span><em>{ok ? 'Copied' : 'Copy'}</em></button>
 }
 
 function Withdraw() {
-  const s = useStore(), [size, setSize] = useState(SIZES[1] ?? SIZES[0]), [to, setTo] = useState(''), [ferry, setFerry] = useState(true), a = useAction()
+  const s = useStore(), [size, setSize] = useState(SIZES[1] ?? SIZES[0]), [to, setTo] = useState(''), [ferry, setFerry] = useState(true), a = useAction(), [, tick] = useState(0)
+  useEffect(() => { const t = setInterval(() => tick(x => x + 1), 1000); return () => clearInterval(t) }, [])
   const all = !ferry && size === 'All', rest = s.balance(ETH) - (s.info?.fees.trade ?? 0n), w = all ? (rest > 0n ? rest : 0n) : toWei(size), ok = isAddress(to), t = trace({ ferry, size: w, to, reused: s.tickets.some(x => same(x.to, to || '0x')) }), fee = ferry ? s.info?.fees.ride ?? 0n : s.info?.fees.trade ?? 0n
-  return <div className="stack"><h2>Withdraw</h2>
-    <div className="seg big" role="group" aria-label="Size">{[...SIZES, ...(ferry ? [] : ['All'])].map(x => <button key={x} aria-pressed={x === size} onClick={() => setSize(x)}>{x === 'All' ? x : `${x} ETH`}</button>)}</div>
-    <label className="field"><span>To a wallet</span><span className="in"><input value={to} onChange={e => setTo(e.target.value.trim())} placeholder="0x… a new one is best" /></span></label>
-    <div className="seg big" role="group" aria-label="How"><button aria-pressed={ferry} onClick={() => { setFerry(true); if (size === 'All') setSize(SIZES[1] ?? SIZES[0]) }}>Take the ferry</button><button aria-pressed={!ferry} onClick={() => setFerry(false)}>Leave now</button></div>
-    {ferry && <FerryLine />}<div className={`trace t${t.bad}`}><b>{t.level}</b><ul>{t.why.map(x => <li key={x.text} className={x.bad ? 'bad' : ''}>{x.text}</li>)}</ul></div>
-    {s.info?.flowRoom != null && !ferry && w > s.info.flowRoom && <p className="note">Up to {amt(s.info.flowRoom)} ETH can leave the vault right now. It refills over the hour. This limit is what stops anyone draining the vault in one go if something is ever wrong.</p>}
-    <button className="go" disabled={!!s.step || !ok || w === 0n || w + fee > s.balance(ETH) || (!ferry && s.info?.flowRoom != null && w > s.info.flowRoom)} onClick={() => a.go(() => all ? store.withdrawAll(to as Hex) : store.withdraw(w, to as Hex, ferry), ferry ? 'You are on board. It leaves with the next full ferry.' : 'Sent.')}>{s.step || (w === 0n || w + fee > s.balance(ETH) ? 'Not enough ETH' : all ? `Withdraw about ${amt(w)} ETH now` : ferry ? `Board with ${size} ETH` : `Withdraw ${size} ETH now`)}</button>{a.say}
+  const min = Number(s.info?.minRiders ?? 3n), on = s.info?.waiting[String(w)] ?? 0, left = Math.max(0, (s.info?.nextFerry ?? 0) - Date.now()), clock = `${Math.floor(left / 60000)}:${String(Math.floor(left / 1000) % 60).padStart(2, '0')}`, broke = w === 0n || w + fee > s.balance(ETH), slow = !ferry && s.info?.flowRoom != null && w > s.info.flowRoom
+  return <div className="stack money-out"><h2>Withdraw</h2><Coins3 sizes={ferry ? SIZES : [...SIZES, 'All']} at={size} pick={setSize} />
+    <label className="field"><span>To this wallet</span><span className="in"><input value={to} onChange={e => setTo(e.target.value.trim())} placeholder="0x… a new one is best" aria-invalid={!!to && !ok} /></span></label>
+    <div className="ways" role="group" aria-label="How">
+      <button aria-pressed={ferry} onClick={() => { setFerry(true); if (size === 'All') setSize(SIZES[1] ?? SIZES[0]) }}><b>With others</b><small>{on >= min ? `Leaves in ${clock}` : `Leaves when ${min} are on`}</small>
+        <svg className="boat" viewBox="12 10 136 52" aria-hidden="true">{Array.from({ length: Math.max(min, Math.min(on, 6)) }, (_, i, n = Math.max(min, Math.min(on, 6))) => <circle key={i} cx={80 + (i - (n - 1) / 2) * 21} cy="25" r="8" className={i < on ? 'in' : ''} />)}<path className="hull" d="M28 33h104l-12 17a8 8 0 0 1-6.500 3.400H46.500A8 8 0 0 1 40 50z" /><path className="sea" d="M-20 54q10-6 20 0t20 0 20 0 20 0 20 0 20 0 20 0 20 0 20 0 20 0v12H-20z" /></svg></button>
+      <button aria-pressed={!ferry} onClick={() => setFerry(false)}><b>Right now</b><small>Leaves alone</small>
+        <svg className="boat" viewBox="12 10 136 52" aria-hidden="true"><circle cx="78" cy="25" r="8" className="in" /><path className="hull" d="M56 33h48l-8 14a8 8 0 0 1-7 4H71a8 8 0 0 1-7-4z" /><path className="wind" d="M14 24h26M22 34h20M8 44h30" /><path className="sea" d="M-20 54q10-6 20 0t20 0 20 0 20 0 20 0 20 0 20 0 20 0 20 0 20 0v12H-20z" /></svg></button></div>
+    <div className="hide3" data-l={Math.min(2, t.bad)}><span aria-hidden="true"><i /><i /><i /></span><p><b>{t.level}</b><small>{(t.why.find(x => x.bad) ?? t.why[0])?.text}</small></p></div>
+    {slow && <p className="note">Up to {amt(s.info!.flowRoom!)} ETH can leave the vault right now. It refills over the hour.</p>}
+    <button className="go" disabled={!!s.step || !ok || broke || slow} onClick={() => a.go(() => all ? store.withdrawAll(to as Hex) : store.withdraw(w, to as Hex, ferry), ferry ? 'You are on board. It leaves with the next full ferry.' : 'Sent.')}>{s.step || (broke ? 'Not enough ETH' : !ok ? 'Add a wallet address' : all ? `Withdraw about ${amt(w)} ETH` : `Withdraw ${size} ETH`)}</button>{a.say}
     {s.tickets.length > 0 && <ul className="tickets">{s.tickets.map(x => <li key={x.id}><span>{x.size} ETH to {short(x.to)}</span><b>{x.state === 'waiting' ? 'On board' : 'Left'}</b></li>)}</ul>}
   </div>
 }
@@ -661,13 +671,6 @@ function Start() {
 }
 
 /** The vault at a glance, in the header: when the next ferry leaves, how full the vault is, and the fee. */
-function Status() {
-  const s = useStore(), [, tick] = useState(0)
-  useEffect(() => { const t = setInterval(() => tick(n => n + 1), 1000); return () => clearInterval(t) }, [])
-  if (!s.info) return null
-  const left = Math.max(0, s.info.nextFerry - Date.now()), mm = String(Math.floor(left / 60000) % 60).padStart(2, '0'), ss = String(Math.floor(left / 1000) % 60).padStart(2, '0')
-  return <dl className="status"><div><dt>Next ferry</dt><dd>{mm}:{ss}</dd></div><div><dt>Vault</dt><dd>{amt(s.info.exposure)} of {amt(s.info.cap)} ETH</dd></div><div><dt>Fee</dt><dd>{Number(s.info.feeBps) / 100}%</dd></div></dl>
-}
 
 const TABS = ['Trade', 'Deposit', 'Withdraw', 'Agent', 'Account'] as const
 let tab: (t: (typeof TABS)[number]) => void = () => {}
@@ -714,20 +717,19 @@ function Terminal() {
       <div className="seg viewsw" role="group" aria-label="View">{(['terminal', 'pulse'] as const).map(v => <button key={v} aria-pressed={view === v} onClick={() => setView(v)}>{v === 'terminal' ? 'Terminal' : 'Pulse'}</button>)}</div>
       {view === 'terminal' && <TopSearch />}
       <nav aria-label="Sections">{s.seed && TABS.map(x => <button key={x} aria-current={x === t ? 'page' : undefined} onClick={() => setT(x)}>{x}</button>)}</nav>
-      {s.seed && <Switcher go={x => { setView('terminal'); setT(x) }} />}{s.seed && view === 'terminal' && <TopQuick />}<Status />
+      {s.seed && <Switcher go={x => { setView('terminal'); setT(x) }} />}{s.seed && view === 'terminal' && <TopQuick />}
       {s.seed && <button className="streamer" aria-pressed={stream} aria-label="Hide everything I own" title={stream ? 'Show what I own (H)' : 'Hide everything I own (H)'} onClick={() => setStream(!stream)}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2.500 12S6 5.500 12 5.500 21.500 12 21.500 12 18 18.500 12 18.500 2.500 12 2.500 12Z" /><circle cx="12" cy="12" r="2.800" />{stream && <path d="M4 4l16 16" />}</svg></button>}
       <div className="modes" role="group" aria-label="Appearance">{MODES.map(m => <button key={m} aria-pressed={mode === m} aria-label={`${m[0].toUpperCase()}${m.slice(1)} mode`} title={`${m[0].toUpperCase()}${m.slice(1)}`} onClick={() => theme.set(m)}><svg viewBox="0 0 24 24" aria-hidden="true">{ICON[m]}</svg></button>)}</div>
     </header>
     {s.syncError && <p className="note bad banner">{s.syncError}</p>}{toast}
-    <main ref={mainRef} className={view === 'pulse' ? 'pulsing' : `${list ? 'listing' : ''}${wide ? ' wide' : ''}`}>
+    <main ref={mainRef} className={view === 'pulse' ? 'pulsing' : `${list ? 'listing' : ''}${wide ? ' wide' : ''}${t === 'Trade' ? '' : ' panel'}`}>
       {view === 'pulse' ? <Pulse open={x => { store.coin = x; store.bump(); setView('terminal'); setList(false); setT('Trade'); widen(false) }} /> : <>
       <Coins wide={wide} widen={widen} pick={() => { setList(false); setT('Trade'); if (wide) widen(false) }} />
       {!wide && <div className="center"><section className="mid">{c ? <>
         <div className="head"><button className="coin" onClick={() => setList(!list)}><Pic c={c} /><span><b>{c.symbol}<Badge c={c} /></b><small>{c.name}</small></span><em>Change</em></button>
           <p className="px"><b key={c.priceUsd} className="tick">{price(c.priceUsd)}</b></p><Changes coin={c} /><HeadTools coin={c} />
 </div>
-        <Chart coin={c} /><Positions go={setT} /></> : <p className="note">{s.coinsError || 'Loading coins'}</p>}</section>
-      {c && <Market coin={c} />}</div>}</>}
+        <Chart coin={c} /><Dock coin={c} go={setT} /></> : <p className="note">{s.coinsError || 'Loading coins'}</p>}</section></div>}</>}
       <section className="side" key={s.bag}>{t === 'Trade' ? <>{s.myQuiet && <QuietCard q={s.myQuiet} />}{s.myExits.map(p => <ExitCard key={p.id} p={p} />)}{c && <Trade coin={c} />}<Wallet go={setT} /></> : t === 'Deposit' ? <Deposit /> : t === 'Withdraw' ? <Withdraw /> : t === 'Agent' ? <Agent /> : <Account />}</section>
     </main></div>
 }

@@ -10,7 +10,7 @@ import { Chain, balances, gateAbi, type Contracts } from './zk/chain'
 import { ETH, complete, depositBlinding, depositPartial, deriveAccount, encryptNote, nullifierOf, parseAddress, partialOf, toAddress, type Note, type Signer, type View } from './zk/core'
 import { pickNotes, prove, type Action, type Prover } from './zk/prove'
 
-export type Coin = { creator?: string; liquiditySealed?: boolean; volume1hUsd?: number; traders1h?: number; swaps?: number; supply?: string; burned?: string; launchedAt?: number; liquidityUsd?: number; graduation?: { stage: string; progressBps: number }; address: Hex; name: string; symbol: string; imageUrl: string | null; priceUsd: number; price: string; marketCapUsd: number; volume24hUsd: number; change24hPct: number | null; holders?: number; quote: { native: boolean; usd: number } }
+export type Coin = { creator?: string; liquiditySealed?: boolean; volume1hUsd?: number; volume6hUsd?: number; traders1h?: number; swaps?: number; supply?: string; burned?: string; launchedAt?: number; liquidityUsd?: number; graduation?: { stage: string; progressBps: number }; address: Hex; name: string; symbol: string; imageUrl: string | null; priceUsd: number; price: string; marketCapUsd: number; volume24hUsd: number; change24hPct: number | null; holders?: number; quote: { native: boolean; usd: number } }
 export type Trade = { id: number; t: number; txHash: string; sender: string; isBuy: boolean; quoteAmount: string; tokenAmount: string; price: string; block?: number }
 export type Holder = { address: string; balance: string; pct: number; isCreator: boolean }
 export type Candle = { t: number; open: string; high: string; low: string; close: string }
@@ -282,7 +282,7 @@ class Store {
         const free = (v: View) => this.chain!.notes(v).filter(n => !held.size || !held.has(String(nullifierOf(n, v.nullKey))))
         this.purse = Object.fromEntries(bags.map(a => [a.n, { notes: free(a.main.view), pocket: free(a.agent.view) }]))
       }
-      this.synced = true; void this.findBags().catch(() => { this.looked = null })
+      this.synced = true; for (const b of bags) if (!this.boxes[b.n]) void this.box(b.n).catch(() => {}); void this.findBags().catch(() => { this.looked = null })
     } catch { this.syncError = 'Robinhood Chain is not answering. Balances may be out of date.' }
     this.bump()
   }
@@ -312,7 +312,7 @@ class Store {
   private use(out: ArrayBuffer) {
     const seed = keccak256(concat([toHex(new Uint8Array(out)), toHex('sorien.seed.v1')]))
     this.seed = seed; session.set(seed); this.hasPasskey = true; try { localStorage.setItem('sorien.passkey', '1') } catch { /* private mode */ }
-    this.synced = false; this.opened = false; this.looked = null; this.loadBags(); this.bump(); void this.refresh()
+    this.synced = false; this.boxes = {}; this.opened = false; this.looked = null; this.loadBags(); this.bump(); void this.refresh()
   }
   /** Closes the account in this tab. The passkey opens it again. */
   lock() { this.seed = null; session.set(null); this.purse = {}; this.synced = false; this.bump() }
@@ -433,7 +433,11 @@ class Store {
   // ---------- deposits ----------
   /** A refund wallet of its own for every deposit, so no wallet you use appears next to it on chain. Two accounts never share one, or it would tie them together. */
   refundKey(i: number, n = this.bag) { return privateKeyToAccount(keccak256(concat([this.seed!, toHex(n ? `sorien.refund.${n}.${i}` : `sorien.refund.${i}`)]))) }
-  async box(n = this.bag) {
+  /** The next deposit address, worked out ahead of time so the page opens with it. Only kept once the vault's history has been read, so a used one is never shown. */
+  private boxes: Record<number, Awaited<ReturnType<Store['findBox']>>> = {}
+  readyBox() { return this.synced ? this.boxes[this.bag] ?? null : null }
+  async box(n = this.bag) { const b = await this.findBox(n); this.boxes[n] = b; return b }
+  private async findBox(n: number) {
     const v = this.acct(n).main.view; let i = disk.get<number | null>(own('box', n), null) ?? 0
     const used = (i: number) => SIZES.some(s => { const amt = BigInt(Math.round(Number(s) * 1e6)) * 10n ** 12n, c = complete(partialOf(v.account, depositBlinding(v, i)), amt, ETH); return this.chain!.leaves.some(l => l.commitment === c) })
     while (used(i)) i++
@@ -445,7 +449,7 @@ class Store {
   enter = (i: number, size: bigint, tx?: string) => this.run(async say => {
     const n = this.bag, v = this.acct(n).main.view; say('Bringing it into the vault')
     await this.call('/enter', { partial: depositPartial(v, i), refundTo: this.refundKey(i, n).address, size, note: encryptNote({ amount: size, token: ETH, blinding: depositBlinding(v, i) }, v), tx })
-    await this.settle()
+    delete this.boxes[n]; await this.settle()
   })
   refund = (i: number, to: Hex) => this.run(async say => {
     const n = this.bag, account = this.refundKey(i, n), wallet = createWalletClient({ account, chain: this.pub.chain!, transport: http(this.cfg.rpc) })
