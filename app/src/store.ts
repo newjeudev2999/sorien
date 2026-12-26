@@ -441,16 +441,23 @@ class Store {
   private async findBox(n: number) {
     const v = this.acct(n).main.view; let i = disk.get<number | null>(own('box', n), null) ?? 0
     const used = (i: number) => SIZES.some(s => { const amt = BigInt(Math.round(Number(s) * 1e6)) * 10n ** 12n, c = complete(partialOf(v.account, depositBlinding(v, i)), amt, ETH); return this.chain!.leaves.some(l => l.commitment === c) })
-    while (used(i)) i++
+    const at = (i: number) => this.pub.readContract({ address: this.cfg.contracts!.gate, abi: gateAbi, functionName: 'boxAddress', args: [depositPartial(v, i), this.refundKey(i, n).address] }), small = BigInt(Math.round(Number(SIZES[0]) * 1e6)) * 10n ** 12n
+    // An address that has been used is passed over, unless part of a payment is still sitting at it.
+    while (used(i)) { const address = await at(i), balance = await this.pub.getBalance({ address }); if (balance >= small) return { i, address, refundTo: this.refundKey(i, n).address, balance, rest: true }; i++ }
     disk.set(own('box', n), i)
     const refundTo = this.refundKey(i, n).address
-    const address = await this.pub.readContract({ address: this.cfg.contracts!.gate, abi: gateAbi, functionName: 'boxAddress', args: [depositPartial(v, i), refundTo] })
-    return { i, address, refundTo, balance: await this.pub.getBalance({ address }) }
+    const address = await at(i)
+    return { i, address, refundTo, balance: await this.pub.getBalance({ address }), rest: false }
   }
-  enter = (i: number, size: bigint, tx?: string) => this.run(async say => {
-    const n = this.bag, v = this.acct(n).main.view; say('Bringing it into the vault')
-    await this.call('/enter', { partial: depositPartial(v, i), refundTo: this.refundKey(i, n).address, size, note: encryptNote({ amount: size, token: ETH, blinding: depositBlinding(v, i) }, v), tx })
-    delete this.boxes[n]; await this.settle()
+  /** Brings a payment into the vault as one or more fixed pieces. If it stops part way, the rest is still at the same address, and that address comes up again. */
+  enter = (i: number, sizes: bigint[], tx?: string) => this.run(async say => {
+    const n = this.bag, v = this.acct(n).main.view, was = this.chain!.tree.size; let in_ = 0
+    try {
+      for (const size of sizes) {
+        say(sizes.length > 1 ? `Bringing in ${in_ + 1} of ${sizes.length}` : 'Bringing it in')
+        await this.call('/enter', { partial: depositPartial(v, i), refundTo: this.refundKey(i, n).address, size, note: encryptNote({ amount: size, token: ETH, blinding: depositBlinding(v, i) }, v), tx }); in_++
+      }
+    } finally { delete this.boxes[n]; if (in_) for (let k = 0; k < 25; k++) { await this.refresh(); if (this.chain!.tree.size >= was + in_) break; await sleep(600) } }
   })
   refund = (i: number, to: Hex) => this.run(async say => {
     const n = this.bag, account = this.refundKey(i, n), wallet = createWalletClient({ account, chain: this.pub.chain!, transport: http(this.cfg.rpc) })

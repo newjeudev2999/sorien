@@ -12,7 +12,7 @@ const DOCS: [id: string, title: string, body: (c?: Contracts) => React.ReactNode
     <p>Every proof is made from hashes alone. There's no elliptic curve in them and no trusted setup.</p></>],
   ['in', 'In: deposits', () => <>
     <p>Each deposit gets its own address, worked out on your device and used once. ETH sent there can only become your private balance or go back to a refund wallet you choose.</p>
-    <p>Deposits come in fixed sizes: 0.005, 0.02 and 0.05 ETH. If everyone uses the same sizes, a deposit can't be matched to a withdrawal by its amount.</p></>],
+    <p>Deposits come in fixed sizes: 0.005, 0.02 and 0.05 ETH. If everyone uses the same sizes, a deposit can't be matched to a withdrawal by its amount. You can type any amount in dollars or ETH. It's rounded to the nearest 0.005 ETH and goes in as a few of those pieces from one payment, each with its own small network fee.</p></>],
   ['inside', 'Inside: trades', () => <>
     <p>When you buy or sell, your browser makes a proof that you own enough to pay for the trade. A relayer sends it from its own wallet, and the vault swaps in the coin's own pool. No wallet of yours signs anything.</p>
     <p>Sorien trades launchpad coins paired with ETH. Coins that only live in other pools aren't supported yet.</p></>],

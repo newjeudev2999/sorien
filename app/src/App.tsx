@@ -137,10 +137,6 @@ function TopSearch() {
   useEffect(() => { const f = (e: KeyboardEvent) => { const t = e.target as HTMLElement; if (e.key === '/' && !/INPUT|TEXTAREA|SELECT/.test(t.tagName) && ref.current?.offsetParent) { e.preventDefault(); ref.current.focus() } }; addEventListener('keydown', f); return () => removeEventListener('keydown', f) }, [])
   return <label className="search tsearch"><SearchIcon /><input ref={ref} type="search" placeholder="Search or paste address" value={q} onChange={e => setQ(e.target.value)} onKeyDown={e => { if (e.key === 'Escape') { setQ(''); e.currentTarget.blur() } }} aria-label="Search coins" /><kbd>/</kbd></label>
 }
-function TopQuick() {
-  const [quick, setQuick] = useShared('quick', quickPref.get)
-  return <label className="quick tquick"><Bolt /><span>Quick buy</span><input inputMode="decimal" value={quick} aria-label="Quick buy amount in ETH" onChange={e => { setQuick(e.target.value); if (toWei(e.target.value)) quickPref.set(e.target.value) }} /><b>ETH</b></label>
-}
 const watchPref = local<string[]>('watch', [])
 type Alert = { id: number; coin: string; symbol: string; unit: 'price' | 'mcap'; above: boolean; at: number }
 const alertsPref = local<Alert[]>('alerts', [])
@@ -231,7 +227,7 @@ function Chart({ coin }: { coin: Coin }) {
       {held > 0 && entry != null && <p className={`pnl money ${pnlH >= 0 ? 'up' : 'down'}`} title="Worked out on this device. Nobody else sees it.">Your P&L <b>{pnlH >= 0 ? '+' : '−'}{cur === 'usd' ? fiat(Math.abs(pnlH) * coin.quote.usd) : `${num(Math.abs(pnlH))} ETH`}</b> <i>{pnlPct >= 0 ? '+' : ''}{pnlPct.toFixed(1)}%</i><button className="flexit" onClick={() => setFlex({ symbol: coin.symbol, pct: pnlPct })}>Flex</button></p>}
       {flex && <FlexCard flex={flex} close={() => setFlex(null)} />}
     </div>
-    <div className="plot-wrap"><div className="plot" ref={box} /><i className="live" ref={dot} style={{ display: 'none' }} />{leg && <p className="ohlc"><b>{show(leg.c)}</b>{first.current ? <span className={leg.c >= first.current ? 'upc' : 'down'}>{leg.c >= first.current ? '+' : ''}{(((leg.c - first.current) / first.current) * 100).toFixed(1)}%</span> : null}{leg.v > 0 && <span>{vol(leg.v)} traded</span>}</p>}</div>{msg && <p className="note over">{msg}</p>}<a className="credit" href="https://www.tradingview.com/" target="_blank" rel="noreferrer">Chart by TradingView</a>
+    <div className="plot-wrap"><div className="plot" ref={box} /><i className="live" ref={dot} style={{ display: 'none' }} />{leg && <p className="ohlc"><b>{show(leg.c)}</b>{first.current ? <span className={leg.c >= first.current ? 'upc' : 'down'}>{leg.c >= first.current ? '+' : ''}{(((leg.c - first.current) / first.current) * 100).toFixed(1)}%</span> : null}{leg.v > 0 && <span>{vol(leg.v)} traded</span>}</p>}</div>{msg && <p className="note over">{msg}</p>}<a className="credit" href="https://www.tradingview.com/" target="_blank" rel="noreferrer" title="Chart by TradingView">TradingView</a>
   </div>
 }
 
@@ -375,6 +371,8 @@ function PlanForm({ coin }: { coin: Coin }) {
     {stop > 0 && <p className="fine">In a fast crash you can get less than your stop price.</p>}</div>
 }
 
+/** An amount short enough to read. Rounded down, or up when it means all of it, which the sell then trims to what you hold. */
+const tidy = (n: bigint, dp: number, up = false) => { const big_ = n >= 10n ** 18n * 100n, u = 10n ** BigInt(18 - (big_ ? dp : 6)); return formatEther(((n + (up ? u - 1n : 0n)) / u) * u) }
 function Trade({ coin }: { coin: Coin }) {
   const s = useStore(), [buy, setBuy] = useState(true), [v, setV] = useState(''), [slip, setSlip] = useState(5), [out, setOut] = useState<bigint | null>(null), [qe, setQe] = useState(''), a = useAction()
   const [mode, setMode] = useState<'now' | 'soft' | 'plan'>('now'), soft = mode === 'soft', plan = !buy && mode === 'plan', [n, setN] = useState(8), [mins, setMins] = useState(60), [cap, setCap] = useState(.25), running = s.myQuiet && s.myQuiet.state !== 'done'
@@ -389,27 +387,32 @@ function Trade({ coin }: { coin: Coin }) {
   const fees = s.info ? (buy ? s.fee(wei) : 0n) + s.info.fees.trade * parts : 0n
   const fake = buy && isFake(coin), bad = out && wei ? worse(buy, each, out, +coin.price) : null
   const short_ = buy ? wei + (s.info?.fees.trade ?? 0n) * parts > eth : wei > held || wei === 0n
-  return <div className={buy ? 'trade card' : 'trade card selling'}>
+  const k = coin.quote.usd, usdIn = buy ? Number(formatEther(wei)) * k : Number(formatEther(wei)) * coin.priceUsd, usdOut = out == null ? 0 : buy ? Number(formatEther(out * parts)) * coin.priceUsd : Number(formatEther(out * parts)) * k, free = eth - (s.info?.fees.trade ?? 0n) * parts
+  const [listAmt, setListAmt] = useShared('quick', quickPref.get), oneTap = (x: string) => a.go(() => store.quick(coin, toWei(x)), `Bought ${coin.symbol} with ${x} ETH.`)
+  const Eth = <span className="tok"><i className="e"><EthMark /></i>ETH</span>, Tok = <span className="tok"><Pic c={coin} /><u>{coin.symbol}</u></span>
+  return <div className={buy ? 'trade swap card' : 'trade swap card selling'}>
     {s.bags.length > 1 && <div className="from" role="group" aria-label="Trade from">{s.bags.map(b => <button key={b.n} aria-pressed={b.n === s.bag} onClick={() => store.useBag(b.n)}><i data-n={b.n % 5} aria-hidden="true" />{b.name}</button>)}</div>}
     <div className="seg big" role="group" aria-label="Side"><button aria-pressed={buy} onClick={() => setBuy(true)}>Buy</button><button aria-pressed={!buy} onClick={() => setBuy(false)}>Sell</button></div>
-    {!plan && <>
-    <label className="field"><span>{buy ? 'You pay' : 'You sell'}</span><span className="in"><input ref={inp} inputMode="decimal" placeholder="0" value={v} onChange={e => setV(e.target.value)} /><b>{buy ? 'ETH' : coin.symbol}</b></span></label>
-    <div className="chips">{buy ? (editing ? presets.map((x, i) => <input key={i} className="preset" inputMode="decimal" aria-label={`Preset ${i + 1}`} value={x} onChange={e => { const n = [...presets]; n[i] = e.target.value; setPresets(n) }} />) : presets.map((x, i) => <button key={i} onClick={() => setV(x)}>{x}</button>))
-      : [25, 50, 100].map(p => <button key={p} disabled={!held} onClick={() => setV(formatEther((held * BigInt(p)) / 100n))}>{p}%</button>).concat(<button key="init" disabled={!initials} title="Sell just enough to get back what you put in. The rest rides." onClick={() => initials && setV(formatEther(initials))}>Initials</button>)}</div>
-    {buy && <button className="quiet edit" onClick={() => { if (editing) { const n = presets.map(x => (toWei(x) > 0n ? x.trim() : '')).map((x, i) => x || presetsPref.get()[i]); setPresets(n); presetsPref.set(n) } setEditing(!editing) }}>{editing ? 'Save amounts' : 'Edit amounts'}</button>}
-    </>}
-    <div className="pace"><div className="seg" role="group" aria-label="How to trade"><button aria-pressed={!soft && !plan} onClick={() => setMode('now')}>Right now</button><button aria-pressed={soft} onClick={() => setMode('soft')}>Quietly</button>{!buy && <button aria-pressed={plan} onClick={() => setMode('plan')}>Exit plan</button>}</div>
+    {!plan && <div className="tiles">
+      <label className="tile t1"><small>{buy ? 'You pay' : 'You sell'}</small><span className="t-main"><input ref={inp} className={buy ? '' : 'money'} inputMode="decimal" placeholder="0" value={v} aria-label={buy ? 'ETH to pay' : `${coin.symbol} to sell`} style={{ fontSize: v.length > 11 ? '1.35rem' : v.length > 8 ? '1.75rem' : v.length > 6 ? '2.2rem' : undefined }} onChange={e => setV(e.target.value)} />{buy ? Eth : Tok}</span>
+        <span className="t-foot"><span className={buy ? '' : 'money'}>{usdIn > 0 ? fiat(usdIn) : '$0.00'}</span><button type="button" disabled={buy ? free <= 0n : !held} onClick={() => setV(buy ? tidy(free, 6) : tidy(held, 2, true))}>Balance <span className="money">{amt(buy ? eth : held)}</span></button></span></label>
+      <button className="flip" aria-label={buy ? 'Switch to selling' : 'Switch to buying'} onClick={() => setBuy(!buy)}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 4v15m0 0-4-4m4 4 4-4M16 20V5m0 0-4 4m4-4 4 4" /></svg></button>
+      <div className="tile t2"><small>{soft ? 'You get about, at today’s price' : 'You get about'}</small><span className="t-main"><b className={buy ? '' : 'money'}>{out == null ? (wei && !qe ? '…' : '0') : amt(out * parts)}</b>{buy ? Tok : Eth}</span>
+        <span className="t-foot">{qe ? <span className="warn">{qe}</span> : <><span className={buy ? '' : 'money'}>{usdOut > 0 ? fiat(usdOut) : '$0.00'}</span>{bad != null && <span className={bad > .1 ? 'warn' : ''}>{Math.abs(bad) < .0005 ? 'At market price' : `${((buy ? 1 / (1 - bad) - 1 : bad) * 100).toFixed(1)}% ${buy ? 'over' : 'under'} market`}</span>}</>}</span></div></div>}
+    {plan ? null : buy ? <div className="quickbox"><p><Bolt /><b>Quick buy</b><button className="quiet" onClick={() => { if (editing) { const n = presets.map((x, i) => (toWei(x) > 0n ? x.trim() : presetsPref.get()[i])); setPresets(n); presetsPref.set(n) } setEditing(!editing) }}>{editing ? 'Save' : 'Edit'}</button></p>
+      <div className="q4">{editing ? presets.map((x, i) => <input key={i} inputMode="decimal" aria-label={`Quick amount ${i + 1}`} value={x} onChange={e => { const n = [...presets]; n[i] = e.target.value; setPresets(n) }} />) : presets.map((x, i) => <button key={i} disabled={!!s.step || fake || s.info?.paused || toWei(x) + (s.info?.fees.trade ?? 0n) > eth} title={`Buys ${x} ETH of ${coin.symbol} straight away`} onClick={() => void oneTap(x)}>{x}</button>)}</div>
+      {editing ? <label className="listamt">Buy buttons in the list use <input inputMode="decimal" value={listAmt} aria-label="Amount for the buy buttons in the coin list, in ETH" onChange={e => { setListAmt(e.target.value); if (toWei(e.target.value)) quickPref.set(e.target.value) }} /> ETH</label> : <small>One tap buys straight away, in ETH.</small>}</div>
+      : <div className="q4 cuts">{[25, 50, 100].map(p => <button key={p} disabled={!held} onClick={() => setV(p === 100 ? tidy(held, 2, true) : tidy((held * BigInt(p)) / 100n, 2))}>{p}%</button>)}<button disabled={!initials} title="Sell just enough to get back what you put in. The rest rides." onClick={() => initials && setV(tidy(initials, 2, true))}>Initials</button></div>}
+    <div className="pace"><div className="pacebar"><div className="seg" role="group" aria-label="How to trade"><button aria-pressed={!soft && !plan} onClick={() => setMode('now')}>Right now</button><button aria-pressed={soft} onClick={() => setMode('soft')}>Quietly</button>{!buy && <button aria-pressed={plan} onClick={() => setMode('plan')}>Exit plan</button>}</div>
+      {!soft && !plan && <button className="slip" aria-label={`Slippage ${slip}%. Tap to change`} title="The most the price may move before the trade is called off" onClick={() => setSlip(slip === 2 ? 5 : slip === 5 ? 15 : 2)}>Slippage <b>{slip}%</b></button>}</div>
       {soft && <div className="paces"><p>Sorien cuts it into uneven pieces and {buy ? 'buys' : 'sells'} them at random times.</p>
         <div><span>Spread over</span><span className="seg">{SPANS.map(([m, l]) => <button key={m} aria-pressed={m === mins} onClick={() => setMins(m)}>{l}</button>)}</span></div>
         <div><span>Pieces</span><span className="seg">{[4, 8, 16].map(x => <button key={x} aria-pressed={x === n} onClick={() => setN(x)}>{x}</button>)}</span></div>
         <div><span>Wait if it {buy ? 'runs up' : 'falls'}</span><span className="seg">{[.1, .25, .5].map(x => <button key={x} aria-pressed={x === cap} onClick={() => setCap(x)}>{x * 100}%</button>)}</span></div></div>}</div>
     {plan ? <PlanForm key={coin.address} coin={coin} /> : <>
-    <dl><div><dt>{soft ? 'You get about, at today’s price' : 'You get about'}</dt><dd className="money">{qe || (out == null ? (wei ? '…' : '0') : `${amt(out * parts)} ${buy ? coin.symbol : 'ETH'}`)}</dd></div><div><dt>{soft ? `Network fees, ${n} trades` : buy && (s.info?.feeBps ?? 0n) > 0n ? 'Fees, including network' : buy ? 'Network fee' : 'Network fee, already taken off'}</dt><dd>{num(Number(formatEther(fees)))} ETH</dd></div>
-      {bad != null && <div><dt>{buy ? 'Over' : 'Under'} market price{soft ? ' per piece' : ''}, fees included</dt><dd className={bad > .1 ? 'warn' : ''}>{((buy ? 1 / (1 - bad) - 1 : bad) * 100).toFixed(1)}%</dd></div>}
-      {!soft && <div><dt>Slippage</dt><dd className="seg">{[2, 5, 15].map(x => <button key={x} aria-pressed={x === slip} onClick={() => setSlip(x)}>{x}%</button>)}</dd></div>}</dl>
     {fake ? <p className="note bad" role="alert">{FAKE}</p> : bad != null && bad > .1 && <p className="note bad" role="alert">You’d {buy ? 'pay' : 'lose'} about {Math.round((buy ? 1 / (1 - bad) - 1 : bad) * 100)}% {buy ? 'over' : 'against'} the market price. This pool is thin, so try a smaller amount.</p>}
     {soft ? <button className="go" disabled={!wei || short_ || !out || fake || !!running || s.info?.paused} onClick={() => a.go(() => store.startQuiet(coin, buy, wei, n, mins, cap).then(() => setV('')), 'It has started. Keep this tab open.')}>{running ? 'A quiet order is running' : wei && short_ ? (buy ? 'Not enough ETH' : `No ${coin.symbol} to sell`) : `${buy ? 'Buy' : 'Sell'} ${coin.symbol} quietly`}</button> : <button className="go" disabled={!!s.step || !wei || short_ || !out || fake || s.info?.paused} onClick={() => a.go(() => store.trade(coin, buy, wei, slip), buy ? `Bought ${coin.symbol}. It is in your shielded balance.` : `Sold ${coin.symbol}. The ETH is in your shielded balance.`)}>{s.step || (wei && short_ ? (buy ? 'Not enough ETH' : `No ${coin.symbol} to sell`) : `${buy ? 'Buy' : 'Sell'} ${coin.symbol}`)}</button>}
-    {a.say}</>}
+    <p className="feeline">{soft ? `Network fees, ${n} trades` : buy && (s.info?.feeBps ?? 0n) > 0n ? 'Fees, including network' : 'Network fee'} {num(Number(formatEther(fees)))} ETH</p>{a.say}</>}
   </div>
 }
 
@@ -526,6 +529,7 @@ function Positions({ go, view: tabv }: { go: (t: (typeof TABS)[number]) => void;
   </div>
 }
 
+const EthMark = () => <svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M12 2 5.500 12.300 12 16.100l6.500-3.800zM5.500 13.800 12 22l6.500-8.200L12 17.600z" /></svg>
 /** The fixed amounts, as coins that grow with what they are worth. */
 function Coins3({ sizes, at, pick }: { sizes: string[]; at: string; pick: (x: string) => void }) {
   const s = useStore(), k = s.coins.find(c => c.quote?.usd)?.quote.usd ?? 0
@@ -540,24 +544,35 @@ function Qr({ text }: { text: string }) {
   return <svg className="qr" viewBox={`-1 -1 ${n + 2} ${n + 2}`} role="img" aria-label="QR code of the deposit address"><path d={dots} />{[[0, 0], [n - 7, 0], [0, n - 7]].map(([x, y]) => <g key={`${x}${y}`}><rect x={x + .5} y={y + .5} width="6" height="6" rx="1.900" fill="none" stroke="currentColor" /><rect x={x + 2} y={y + 2} width="3" height="3" rx="1" /></g>)}<g transform={`translate(${n / 2 - 2.9} ${n / 2 - 2.9})`}><Seal s={5.8} /></g></svg>
 }
 
+/** Splits an amount into the fixed pieces the vault takes, biggest first. */
+const pieces = (total: bigint) => { const out: string[] = []; let left = total; for (const x of [...SIZES].reverse()) while (left >= toWei(x) && toWei(x) > 0n && out.length < 200) { out.push(x); left -= toWei(x) } return out }
+const listOf = (xs: string[]) => { const n = new Map<string, number>(); for (const x of xs) n.set(x, (n.get(x) ?? 0) + 1); const w = [...n].map(([x, k]) => (k > 1 ? `${k} × ${x}` : x)); return w.length > 1 ? `${w.slice(0, -1).join(', ')} and ${w[w.length - 1]}` : w[0] ?? '' }
+const MOST = 10
 function Deposit() {
-  const s = useStore(), [size, setSize] = useState(SIZES[1] ?? SIZES[0]), [box, setBox] = useState(() => store.readyBox()), [tx, setTx] = useState(''), [back, setBack] = useState(''), [done, setDone] = useState(''), [held, hold] = useState(''), a = useAction(), going = useRef(false)
-  useEffect(() => { if (!s.synced || done) return; let live = true; const f = () => store.box().then(b => live && setBox(b)).catch(() => {}); void f(); const t = setInterval(f, 3000); return () => { live = false; clearInterval(t) } }, [s.synced, done])
-  const w = toWei(size), fee = s.info?.fees.enter ?? 0n, need = w + fee + fee / 4n, room = s.info ? s.info.cap - s.info.exposure : 0n, got = box?.balance ?? 0n
-  const fits = s.info ? [...SIZES].reverse().find(x => toWei(x) + fee <= got && toWei(x) <= room) : undefined, enough = !!fits && toWei(fits) >= w
-  const bring = async (x: string) => { if (!box || going.current) return; going.current = true; hold(''); setSize(x); try { await store.enter(box.i, toWei(x), tx || undefined); setDone(x) } catch (e) { hold((e as Error).message) } finally { going.current = false } }
-  // Once the ETH lands it goes straight in. If they sent more than they picked, it uses the biggest amount that fits.
-  useEffect(() => { if (enough && !held && !s.step && !done) void bring(fits!) }, [enough, fits, held, s.step, done])
+  const s = useStore(), k = s.coins.find(c => c.quote?.usd)?.quote.usd ?? 0, [unit, setUnit] = useState<'usd' | 'eth'>(k ? 'usd' : 'eth'), [v, setV] = useState(() => (k ? String(Math.round(Number(SIZES[1] ?? SIZES[0]) * k)) : SIZES[1] ?? SIZES[0])), [box, setBox] = useState(() => store.readyBox()), [tx, setTx] = useState(''), [back, setBack] = useState(''), [done, setDone] = useState(''), [held, hold] = useState(''), a = useAction(), going = useRef(false)
+  useEffect(() => { if (!s.synced || done) return; let live = true; const f = () => { if (!going.current) void store.box().then(b => live && !going.current && setBox(b)).catch(() => {}) }; f(); const t = setInterval(f, 3000); return () => { live = false; clearInterval(t) } }, [s.synced, done])
+  // What they typed, to the nearest amount the vault can take. It is made of fixed pieces, paid for in one go.
+  const unitWei = toWei(SIZES[0]), typed = unit === 'usd' ? (k ? toWei((Number(v.replace(',', '.')) / k || 0).toFixed(6)) : 0n) : toWei(v), w = typed > 0n ? ((typed + unitWei / 2n) / unitWei || 1n) * unitWei : 0n, parts = pieces(w), many = parts.length > MOST, size = formatEther(w)
+  const fee = s.info?.fees.enter ?? 0n, need = w + (fee + fee / 4n) * BigInt(parts.length), room = s.info ? s.info.cap - s.info.exposure : 0n, got = box?.balance ?? 0n
+  const fits = useMemo(() => { const out: string[] = []; if (!s.info) return out; let left = got, sum = 0n; for (const x of [...SIZES].reverse()) while (left >= toWei(x) + fee && sum + toWei(x) <= room && out.length < 40) { out.push(x); left -= toWei(x) + fee; sum += toWei(x) } return out }, [got, fee, room]), fitSum = fits.reduce((t, x) => t + toWei(x), 0n), enough = fits.length > 0 && (!!box?.rest || (w > 0n && fitSum >= w)) // the rest of a payment that was cut short goes in without asking again
+  const bring = async (xs: string[]) => { if (!box || going.current || !xs.length) return; going.current = true; hold(''); const sum = formatEther(xs.reduce((t, x) => t + toWei(x), 0n)); try { await store.enter(box.i, xs.map(toWei), tx || undefined); setDone(sum) } catch (e) { hold((e as Error).message) } finally { going.current = false } }
+  // Once the ETH lands it goes straight in. If they sent more than they typed, all of it that fits goes in.
+  useEffect(() => { if (enough && !held && !s.step && !done) void bring(fits) }, [enough, fits, held, s.step, done])
   if (done) return <div className="stack money-in"><div className="landed"><Seal s={120} /><h2>{done} ETH is in.</h2><p>It's in your private balance, ready to trade.</p></div><button className="go" onClick={() => tab('Trade')}>Start trading</button><button className="quiet" onClick={() => { setDone(''); setBox(null) }}>Deposit again</button></div>
   const step = s.step && enough ? 1 : 0, exact = Number(formatEther(need)).toFixed(6)
-  return <div className="stack money-in"><Top>Deposit</Top><Coins3 sizes={SIZES} at={size} pick={setSize} />
-    {s.info && room < w ? <p className="note bad">The vault is full for this size right now. It opens up as people withdraw.</p> : <>
+  const swapUnit = (u: 'usd' | 'eth') => { if (u === unit) return; setUnit(u); setV(w ? (u === 'usd' ? String(Math.round(Number(size) * k)) : size) : '') }
+  return <div className="stack money-in"><div className="ptop-row"><Top>Deposit</Top>{k > 0 && <div className="seg unit" role="group" aria-label="Type in"><button aria-pressed={unit === 'usd'} onClick={() => swapUnit('usd')}>$</button><button aria-pressed={unit === 'eth'} onClick={() => swapUnit('eth')}>ETH</button></div>}</div>
+    <label className="howmuch"><span>{unit === 'usd' && <small>$</small>}<input inputMode="decimal" value={v} placeholder="0" aria-label={unit === 'usd' ? 'Dollars to deposit' : 'ETH to deposit'} style={{ width: `${Math.max(1, v.length) * .61 + .12}em` }} onChange={e => setV(e.target.value.replace(/[^\d.,]/g, '').slice(0, 9))} /></span>
+      <em>{w === 0n ? 'Type how much' : unit === 'usd' ? `${size} ETH` : k ? `${fiat(Number(size) * k)}${typed !== w ? `, as ${size} ETH` : ''}` : `${size} ETH`}</em></label>
+    {w > 0n && !many && <div className="pieces"><div aria-hidden="true">{parts.map((x, i) => <i key={i} style={{ '--d': `${2.3 + Math.max(0, SIZES.indexOf(x)) * .85}rem`, zIndex: 20 - i } as React.CSSProperties}><EthMark /></i>)}</div>
+      <p>{parts.length > 1 ? `Goes in as ${listOf(parts)}, the same pieces everyone uses.` : 'One of the sizes everyone uses, so it blends in.'}</p></div>}
+    {many ? <p className="note bad">That’s a lot for one go. The most is {formatEther(toWei(SIZES[SIZES.length - 1]) * BigInt(MOST))} ETH at a time.</p> : w === 0n && got === 0n ? null : s.info && room < w ? <p className="note bad">The vault has room for {amt(room > 0n ? room : 0n)} ETH right now. It opens up as people withdraw.</p> : <>
       <div className={box ? 'pass' : 'pass wait'}><div className="pass-top"><small>Send exactly</small><Tap text={exact} className="exact"><b>{exact}</b> ETH</Tap></div>
         <div className="pass-qr">{box ? <Qr text={box.address} /> : <i />}</div>
         {box ? <Tap text={box.address} className="pass-addr"><code>{box.address.slice(2).match(/.{1,4}/g)!.map((x, i, l) => <span key={i} className={i === 0 || i === l.length - 1 ? 'k' : ''}>{i === 0 ? '0x' : ''}{x}</span>)}</code></Tap> : <p className="pass-addr">Getting your address</p>}</div>
       <div className="rail3" data-at={step}><span>{got > 0n && !enough ? `${amt(got)} ETH arrived` : enough ? 'Arrived' : 'Waiting for your ETH'}</span><i /><span>{step ? s.step : 'Into the vault'}</span></div>
-      {got > 0n && !enough && <p className="note">{num(Number(formatEther(need - got)))} ETH more and {size} goes in.{fits ? <> <button className="quiet" onClick={() => void bring(fits)}>Bring in {fits} instead</button></> : null}</p>}
-      {held && <><p className="note bad" role="alert">{held}</p>{/hash/i.test(held) && <label className="field"><span>Transaction hash</span><span className="in"><input value={tx} onChange={e => setTx(e.target.value.trim())} placeholder="0x…" /></span></label>}<button className="go" disabled={!!s.step} onClick={() => void bring(fits ?? size)}>Try again</button></>}
+      {got > 0n && !enough && need > got && <p className="note">{num(Number(formatEther(need - got)))} ETH more and {size} goes in.{fits.length ? <> <button className="quiet" onClick={() => void bring(fits)}>Bring in {formatEther(fitSum)} instead</button></> : null}</p>}
+      {held && <><p className="note bad" role="alert">{held}</p>{/hash/i.test(held) && <label className="field"><span>Transaction hash</span><span className="in"><input value={tx} onChange={e => setTx(e.target.value.trim())} placeholder="0x…" /></span></label>}<button className="go" disabled={!!s.step} onClick={() => void bring(fits)}>Try again</button></>}
       <p className="note fine">Robinhood Chain only. The address works once, and people can see which wallet paid it. Sorien is an unaudited alpha, so start small.{s.bags.length > 1 ? ' Fund your other accounts with Move ETH, so they stay apart.' : ''}</p>
       {got > 0n && !s.step && (!enough || held) && <details><summary>Take it back instead</summary><label className="field"><span>Send it to</span><span className="in"><input value={back} onChange={e => setBack(e.target.value.trim())} placeholder="0x…" /></span></label><button disabled={!isAddress(back)} onClick={() => a.go(() => store.refund(box!.i, back as Hex), 'Sent back.')}>Take back {amt(got)} ETH</button></details>}{a.say}</>}
   </div>
@@ -717,7 +732,7 @@ function Terminal() {
       <div className="seg viewsw" role="group" aria-label="View">{(['terminal', 'pulse'] as const).map(v => <button key={v} aria-pressed={view === v} onClick={() => setView(v)}>{v === 'terminal' ? 'Terminal' : 'Pulse'}</button>)}</div>
       {view === 'terminal' && <TopSearch />}
       <nav aria-label="Sections">{s.seed && TABS.map(x => <button key={x} aria-current={x === t ? 'page' : undefined} onClick={() => setT(x)}>{x}</button>)}</nav>
-      {s.seed && <Switcher go={x => { setView('terminal'); setT(x) }} />}{s.seed && view === 'terminal' && <TopQuick />}
+      {s.seed && <Switcher go={x => { setView('terminal'); setT(x) }} />}
       {s.seed && <button className="streamer" aria-pressed={stream} aria-label="Hide everything I own" title={stream ? 'Show what I own (H)' : 'Hide everything I own (H)'} onClick={() => setStream(!stream)}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2.500 12S6 5.500 12 5.500 21.500 12 21.500 12 18 18.500 12 18.500 2.500 12 2.500 12Z" /><circle cx="12" cy="12" r="2.800" />{stream && <path d="M4 4l16 16" />}</svg></button>}
       <div className="modes" role="group" aria-label="Appearance">{MODES.map(m => <button key={m} aria-pressed={mode === m} aria-label={`${m[0].toUpperCase()}${m.slice(1)} mode`} title={`${m[0].toUpperCase()}${m.slice(1)}`} onClick={() => theme.set(m)}><svg viewBox="0 0 24 24" aria-hidden="true">{ICON[m]}</svg></button>)}</div>
     </header>
