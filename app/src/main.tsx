@@ -6,7 +6,7 @@ import '@fontsource-variable/geist'
 import '@fontsource-variable/geist-mono'
 import './styles.css'
 import { Landing } from './Landing'
-import { Door } from './Door'
+import { Door, PhoneSoon } from './Door'
 import { ALPHA, APP_URL, HOME_URL, MAIN, TOKEN } from './site'
 
 // The trading screen, the proofs and the chain code live in their own file. The landing page never waits for them.
@@ -17,7 +17,11 @@ const cross = () => { if (MAIN && location.hash === '#app') location.replace(APP
 cross()
 function view() { return /^\/sori\/?$/.test(location.pathname) ? 'sori' : location.hash === '#docs' ? 'docs' : ALPHA || (!MAIN && (location.hash === '#app' || (hasAccount() && !location.hash))) ? 'app' : 'home' }
 // Someone heading straight for the terminal needs the coin list first. It is asked for now, while the rest of the app is still downloading.
-if (view() === 'app') { (globalThis as { __early?: unknown }).__early = { cfg: fetch('/config.json').then(r => r.json()), coins: fetch('/api/tokens?sort=trending&limit=100'), ours: TOKEN.ca ? fetch(`/api/tokens?addresses=${TOKEN.ca}`) : null }; void load() }
+// The terminal is closed on phones until it fits them well. A small touch screen counts as a phone, a narrow window on a computer does not.
+const phone = matchMedia('(pointer:coarse)').matches && Math.min(screen.width, screen.height) < 600
+const letIn = () => { try { return sessionStorage.getItem('sorien.phone') === '1' && (hasAccount() || !!sessionStorage.getItem('sorien.session')) } catch { return false } }
+const fetchAhead = () => { (globalThis as { __early?: unknown }).__early = { cfg: fetch('/config.json').then(r => r.json()), coins: fetch('/api/tokens?sort=trending&limit=100'), ours: TOKEN.ca ? fetch(`/api/tokens?addresses=${TOKEN.ca}`) : null }; void load() }
+if (view() === 'app' && (!phone || letIn())) fetchAhead()
 const Docs = lazy(() => import('./Docs')), Sori = lazy(() => import('./Sori'))
 
 const signedIn = () => { try { return !!sessionStorage.getItem('sorien.session') } catch { return false } }
@@ -27,14 +31,15 @@ function Waiting() {
   return <Door back={hasAccount()} busy={busy} go={kind => { (globalThis as { __knock?: unknown }).__knock = { kind, at: Date.now() }; set(kind) }} />
 }
 function Root() {
-  const [at, set] = useState(view), app = at === 'app'
+  const [at, set] = useState(view), app = at === 'app', [open, setOpen] = useState(() => !phone || letIn())
   useEffect(() => { const f = () => { cross(); set(view()) }; addEventListener('hashchange', f); return () => removeEventListener('hashchange', f) }, [])
   useEffect(() => { scrollTo({ top: 0, behavior: 'instant' }) }, [at])
   // Once the landing page is on screen and the browser is idle, fetch the app in the background, so the button opens it at once.
-  useEffect(() => { if (app || MAIN) return; const t = setTimeout(() => void load(), 2500); return () => clearTimeout(t) }, [app])
+  useEffect(() => { if (app || MAIN || !open) return; const t = setTimeout(() => void load(), 2500); return () => clearTimeout(t) }, [app])
   if (at === 'docs') return <Suspense fallback={<div className="booting" />}><Docs /></Suspense>
   if (at === 'sori') return <Suspense fallback={<div className="booting" />}><Sori /></Suspense>
+  if (app && !open) return <PhoneSoon known={hasAccount()} open={() => { try { sessionStorage.setItem('sorien.phone', '1') } catch { /* private mode */ } fetchAhead(); setOpen(true) }} />
   return app ? <Suspense fallback={signedIn() ? <div className="booting" aria-label="Entering Sorien" /> : <Waiting />}><Terminal /></Suspense> : <Landing />
 }
 flushSync(() => createRoot(document.getElementById('root')!).render(<Root />))
-document.documentElement.classList.remove('elsewhere', 'known')
+document.documentElement.classList.remove('elsewhere', 'known', 'phone')
