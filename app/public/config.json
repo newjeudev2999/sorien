@@ -5,14 +5,31 @@
   "sizes": [
     "0.005",
     "0.02",
-    "0.05"
+    "0.05",
+    "0.1",
+    "0.2",
+    "0.3",
+    "0.4",
+    "0.5"
   ],
   "manager": "0x8366a39CC670B4001A1121B8F6A443A643e40951",
   "launchHook": "0xB496109611aAFb4F4B3792fff19F7bc80e5D65Cc",
   "contracts": {
+    "vault": "0x5810369089d2725fE48Ffb3b6d8a1e29a8737134",
+    "gate": "0xfD0A00dA4cD97becc62De15095c3989D6195873F",
+    "adapter": "0xA17326318Fb9158605DD19690EC3532311237DcD",
+    "deployBlock": 147535309,
+    "version": 2
+  },
+  "old": {
     "vault": "0xCC8cDe5692e5aB4F24153C14F195895a3e62b150",
     "gate": "0xBaf1645F146c6627Cd55CfC4AB3Bf3C61D8C980C",
     "adapter": "0xf01eed645ec2A348dC6651f1Dc8C1204D8092194",
-    "deployBlock": 143133455
+    "deployBlock": 143133455,
+    "sizes": [
+      "0.005",
+      "0.02",
+      "0.05"
+    ]
   }
 }
