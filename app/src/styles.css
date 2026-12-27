@@ -354,7 +354,7 @@ html.midnight .app .brand svg:first-child path{fill:#060912}
 .kv2{display:flex;justify-content:space-between;margin-top:1.4em;font-size:1.1em;color:var(--soft)}.kv2 b{color:var(--ink)}.cta2{margin-top:1.3em;text-align:center;padding:1.05em;border-radius:99px;background:var(--pink);font-weight:740;font-size:1.3em;box-shadow:inset 0 -3px 0 rgba(26,15,20,.12)}
 .sheet2{position:absolute;right:0;top:0;bottom:0;width:36%;z-index:1;background:var(--ribs),rgba(240,233,236,.16);backdrop-filter:blur(15px);-webkit-backdrop-filter:blur(15px);border-left:1.5px solid rgba(255,255,255,.55);font-size:clamp(.68rem,1.05vw,1rem);display:flex;align-items:center;padding:0 clamp(.7rem,2vw,2.6rem)}
 .sheet2 .whose{top:clamp(1.3rem,3.6vw,3.4rem);left:auto;right:clamp(.7rem,2vw,2.6rem);background:#f0e9ec}
-.log{width:100%;display:flex;flex-direction:column;gap:.75em}.log li{display:grid;grid-template-columns:auto 1fr auto;gap:.9em;align-items:center;background:var(--ink);color:#f0e9ec;border-radius:1.4em;padding:1.25em 1.4em;font-size:1.12em;font-weight:580;box-shadow:0 1.2em 2.5em -1.4em #000}
+.log{width:100%;display:flex;flex-direction:column;gap:.75em}.days li{display:grid;grid-template-columns:auto 1fr auto;gap:.9em;align-items:center;background:var(--ink);color:#f0e9ec;border-radius:1.4em;padding:1.25em 1.4em;font-size:1.12em;font-weight:580;box-shadow:0 1.2em 2.5em -1.4em #000}
 .log b{font-size:.85em;font-weight:740;background:var(--pink);color:var(--ink);padding:.4em .85em;border-radius:99px}.log em{font:500 .9em var(--mono);font-style:normal;color:var(--faint)}
 .board{position:relative;flex:1;max-height:32em;border-radius:2.2em;background:var(--ink);color:#f0e9ec;padding:2.3em 2.6em;display:flex;flex-direction:column;justify-content:space-between;overflow:hidden}
 .board p{display:flex;justify-content:space-between;font-size:1.3em;color:var(--faint)}.clock{font:600 11.5em/.95 var(--display);letter-spacing:-.06em;color:var(--pink);font-variant-numeric:tabular-nums}
@@ -388,7 +388,7 @@ html.midnight .app .brand svg:first-child path{fill:#060912}
 @media(max-width:900px){
   .mv{grid-template-columns:1fr;grid-template-rows:auto 1fr auto;height:auto;min-height:min(86svh,46rem);top:4.2rem}.mv:nth-of-type(2){top:4.6rem}.mv:nth-of-type(3){top:5rem}
   .mv .vis{grid-column:1;grid-row:2;justify-content:center;font-size:clamp(.6rem,2.7vw,.8rem)}.mv .word{grid-row:3}
-  .mv-inside .vis{padding-right:30%}.ticket{width:100%}.sheet2{width:46%;top:26%;border-top:1.5px solid rgba(255,255,255,.55);border-radius:22px 0 0 0;font-size:clamp(.5rem,2.1vw,.7rem);padding:0 .6rem}.curve text{display:none}.sheet2 .whose{top:auto;bottom:38%;display:none}.log li{grid-template-columns:1fr;gap:.4em;padding:1em}.log b{justify-self:start}.log em{display:none}
+  .mv-inside .vis{padding-right:30%}.ticket{width:100%}.sheet2{width:46%;top:26%;border-top:1.5px solid rgba(255,255,255,.55);border-radius:22px 0 0 0;font-size:clamp(.5rem,2.1vw,.7rem);padding:0 .6rem}.curve text{display:none}.sheet2 .whose{top:auto;bottom:38%;display:none}.days li{grid-template-columns:1fr;gap:.4em;padding:1em}.log b{justify-self:start}.log em{display:none}
   .lands small{display:none}.board{flex:none;height:26em}
   .proofs .curve{position:relative;right:auto;top:auto;width:62%;margin:0 0 -8% auto;display:block}.proofs .rows em{display:none}.proofs .rows .no b,.proofs .rows li:last-child b{margin-left:auto}
   .sw{grid-template-columns:1fr 1fr}.sw li{min-height:13rem}
@@ -945,3 +945,6 @@ html.midnight .app{--glass:#080c17;--paper:#0f1424}html.midnight .app .side>:is(
 .discs.many{grid-auto-flow:row;grid-auto-columns:auto;grid-template-columns:repeat(4,1fr);gap:.5rem .2rem}.discs.many:has(button:nth-child(9)){grid-template-columns:repeat(5,1fr)}
 .oldv{display:flex;align-items:center;justify-content:space-between;gap:1rem;margin:0 0 .8rem;padding:.8rem .9rem .8rem 1.2rem;border-radius:18px;background:#1a0f14;color:#ffe3ea}.oldv p{margin:0;line-height:1.4}.oldv b{color:#fff}.oldv button{flex:none;height:2.6rem;padding:0 1.2rem;border-radius:99px;background:#f78db1;color:#1a0f14;font-weight:640}
 @media(max-width:700px){.oldv{flex-direction:column;align-items:flex-start}}
+
+/* Changelog */
+.docs-in.days{display:block}.docs-in.days main{max-width:46rem;margin:0 auto}.days time{display:block;color:var(--soft);font-size:1rem}.days section h2{margin-top:.3rem}.days ul{list-style:disc;margin:1rem 0 0;padding-left:1.2rem;display:grid;gap:.6rem}.days li{line-height:1.5}.days a{overflow-wrap:anywhere}

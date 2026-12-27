@@ -15,14 +15,14 @@ const hasAccount = () => { try { return localStorage.getItem('sorien.passkey') =
 // Old links to the terminal on the main address, and the way home from the alpha one, both lead across.
 const cross = () => { if (MAIN && location.hash === '#app') location.replace(APP_URL); if (ALPHA && location.hash === '#home') location.replace(HOME_URL) }
 cross()
-function view() { return /^\/sori\/?$/.test(location.pathname) ? 'sori' : location.hash === '#docs' ? 'docs' : ALPHA || (!MAIN && (location.hash === '#app' || (hasAccount() && !location.hash))) ? 'app' : 'home' }
+function view() { const p = location.pathname.replace(/\/$/, ''); return p === '/sori' ? 'sori' : p === '/changelog' ? 'changes' : p === '/docs' || location.hash === '#docs' ? 'docs' : ALPHA || (!MAIN && (location.hash === '#app' || (hasAccount() && !location.hash))) ? 'app' : 'home' }
 // Someone heading straight for the terminal needs the coin list first. It is asked for now, while the rest of the app is still downloading.
 // The terminal is closed on phones until it fits them well. A small touch screen counts as a phone, a narrow window on a computer does not.
 const phone = matchMedia('(pointer:coarse)').matches && Math.min(screen.width, screen.height) < 600
 const letIn = () => { try { return sessionStorage.getItem('sorien.phone') === '1' && (hasAccount() || !!sessionStorage.getItem('sorien.session')) } catch { return false } }
 const fetchAhead = () => { (globalThis as { __early?: unknown }).__early = { cfg: fetch('/config.json').then(r => r.json()), coins: fetch('/api/tokens?sort=trending&limit=100'), ours: TOKEN.ca ? fetch(`/api/tokens?addresses=${TOKEN.ca}`) : null }; void load() }
 if (view() === 'app' && (!phone || letIn())) fetchAhead()
-const Docs = lazy(() => import('./Docs')), Sori = lazy(() => import('./Sori'))
+const Docs = lazy(() => import('./Docs')), Sori = lazy(() => import('./Sori')), Changelog = lazy(() => import('./Changelog'))
 
 const signedIn = () => { try { return !!sessionStorage.getItem('sorien.session') } catch { return false } }
 /** The door while the terminal downloads. A tap on it is remembered and carried out the moment it can be. */
@@ -37,9 +37,12 @@ function Root() {
   // Once the landing page is on screen and the browser is idle, fetch the app in the background, so the button opens it at once.
   useEffect(() => { if (app || MAIN || !open) return; const t = setTimeout(() => void load(), 2500); return () => clearTimeout(t) }, [app])
   if (at === 'docs') return <Suspense fallback={<div className="booting" />}><Docs /></Suspense>
+  if (at === 'changes') return <Suspense fallback={<div className="booting" />}><Changelog /></Suspense>
   if (at === 'sori') return <Suspense fallback={<div className="booting" />}><Sori /></Suspense>
   if (app && !open) return <PhoneSoon known={hasAccount()} open={() => { try { sessionStorage.setItem('sorien.phone', '1') } catch { /* private mode */ } fetchAhead(); setOpen(true) }} />
   return app ? <Suspense fallback={signedIn() ? <div className="booting" aria-label="Entering Sorien" /> : <Waiting />}><Terminal /></Suspense> : <Landing />
 }
-flushSync(() => createRoot(document.getElementById('root')!).render(<Root />))
-document.documentElement.classList.remove('elsewhere', 'known', 'phone')
+const show = () => { flushSync(() => createRoot(document.getElementById('root')!).render(<Root />)); document.documentElement.classList.remove('elsewhere', 'known', 'phone') }
+// The docs and the changelog also arrive already drawn, and stay on screen until their code is here.
+const here = location.pathname.replace(/\/$/, '')
+if (here === '/docs') void import('./Docs').then(show, show); else if (here === '/changelog') void import('./Changelog').then(show, show); else show()

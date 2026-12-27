@@ -97,7 +97,7 @@ function Faq() {
   const cap = useCap()
   return <section id="faq" className="faq">
     <h2><L>Questions,</L><L>answered plainly.</L></h2>
-    <div>{FAQ.map(([q, a]) => <details key={q}><summary>{q}</summary><p>{a(cap)}</p></details>)}<a className="more" href="#docs">Everything else is in the docs</a></div>
+    <div>{FAQ.map(([q, a]) => <details key={q}><summary>{q}</summary><p>{a(cap)}</p></details>)}<a className="more" href="/docs">Everything else is in the docs</a></div>
   </section>
 }
 
@@ -106,7 +106,7 @@ export function Landing() {
   useEffect(() => startMotion(root.current!, still), [])
   return <div className="landing" ref={root}>
     <header className="top"><a href="#" className="brand" aria-label="Sorien home"><Seal s={34} /><Wordmark h={20} /></a>
-      <nav><a href="#how">How it works</a><a href="/sori">$SORI</a><a href="#docs">Docs</a><a className="go small" href={APP_URL}>Trade alpha</a></nav></header>
+      <nav><a href="#how">How it works</a><a href="/sori">$SORI</a><a href="/docs">Docs</a><a className="go small" href={APP_URL}>Trade alpha</a></nav></header>
     <Hero />
     <div className="sheet"><How /><Quantum /><Faq />
       <End /></div>

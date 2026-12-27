@@ -1,0 +1,42 @@
+import { ALPHA, APP_URL, EXPLORER, HOME_URL, TOKEN } from './site'
+import { Seal, Wordmark } from './brand'
+
+/** What shipped, newest first. Only things that are live. */
+export const LOG: [day: string, title: string, items: string[]][] = [
+  ['2026-12-27', 'New landing, new way in, and every Pons coin in view', [
+    'The site is repainted: a new landing page and a new sign-in. The first page now arrives already drawn, so it opens much faster.',
+    'Every coin ever launched on Pons can be found, by name or by contract address. New coins are read straight from the chain, so they show up as soon as they launch.',
+    'The terminal is closed on phones while we fit it to small screens. Anyone with money inside can still get in.',
+  ]],
+  ['2026-12-26', 'Exit plans, several accounts, and a rebuilt terminal', [
+    'Exit plans: set price targets and a stop loss on any coin you hold.',
+    'Several accounts behind one passkey, each with its own balance, record and orders.',
+    'A new buy and sell panel, and new deposit and withdraw pages. Deposits can be typed in dollars or ETH.',
+    'Pulse is now a live tank of coins that move as people trade them.',
+    'The $SORI page: every burn, read live from the chain and checked against it.',
+  ]],
+  ['2026-12-25', 'Quiet orders and flex cards', [
+    'Quiet orders split a buy or a sell into uneven pieces at random times, with a price limit.',
+    'Flex cards share a win or a loss without showing your wallet, your balance or the exact gain.',
+    'The real $SORI is pinned and copies are blocked. You get a warning when a price is bad.',
+  ]],
+  ['2026-12-22', 'The alpha opens', [
+    'The terminal moved to alpha.sorien.xyz and opened to everyone with a passkey.',
+    'Price alerts, a watchlist, and a chart that takes the width of the screen.',
+  ]],
+  ['2026-12-21', 'Live on Robinhood Chain', [
+    'The vault, the deposit gate and the swap adapter went live on Robinhood Chain mainnet, capped at 20 ETH. The proofs use hashes only, with no elliptic curve and no trusted setup.',
+    'Our own candles, made from the chain.',
+  ]],
+]
+const say = (d: string) => new Date(d + 'T12:00:00Z').toLocaleDateString('en-US', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' })
+export default function Changelog() {
+  return <div className="docs">
+    <header className="top"><a href={HOME_URL} className="brand" aria-label="Sorien home"><Seal s={34} /><Wordmark h={20} /></a>
+      <nav><a href={HOME_URL}>Home</a><a href="/docs">Docs</a><a className="go small" href={ALPHA ? '#app' : APP_URL}>Trade alpha</a></nav></header>
+    <div className="docs-in days"><main><h1>Changelog</h1>
+      {LOG.map(([d, t, xs]) => <section key={d} id={d}><time dateTime={d}>{say(d)}</time><h2>{t}</h2><ul>{xs.map(x => <li key={x}>{x}</li>)}</ul></section>)}
+      <p>Every change is public at <a href="https://github.com/newjeudev2999/sorien" target="_blank" rel="noreferrer">github.com/newjeudev2999/sorien</a>. The $SORI contract is <a href={`${EXPLORER}/token/${TOKEN.ca}`} target="_blank" rel="noreferrer">{TOKEN.ca}</a>.</p>
+    </main></div>
+  </div>
+}

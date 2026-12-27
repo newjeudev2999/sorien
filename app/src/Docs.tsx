@@ -1,4 +1,4 @@
-import { ALPHA, APP_URL, HOME_URL } from './site'
+import { ALPHA, APP_URL, HOME_URL, TOKEN } from './site'
 import { useEffect, useState } from 'react'
 import { Seal, Wordmark } from './brand'
 
@@ -61,18 +61,18 @@ const DOCS: [id: string, title: string, body: (c?: Contracts) => React.ReactNode
     <p>If Sorien disappears, the vault keeps running on Robinhood Chain. The code is open, so anyone can run the site and its relayer, and your passkey still opens your balance.</p></>],
   ['contracts', 'Contracts', c => <>
     <p>Robinhood Chain, chain ID 4663.</p>
-    {c ? <dl>{([['Vault', c.vault], ['Deposit gate', c.gate], ['Swap adapter', c.adapter]] as const).map(([n, a]) => <div key={n}><dt>{n}</dt><dd><a href={SCAN + a} target="_blank" rel="noreferrer">{a}</a></dd></div>)}</dl> : <p>Loading addresses.</p>}
-    <p>The source is at <a href="https://github.com/newjeudev2999/sorien" target="_blank" rel="noreferrer">github.com/newjeudev2999/sorien</a>.</p></>],
+    {c ? <dl>{([['Vault', c.vault], ['Deposit gate', c.gate], ['Swap adapter', c.adapter], ['$SORI token', TOKEN.ca]] as const).map(([n, a]) => <div key={n}><dt>{n}</dt><dd><a href={SCAN + a} target="_blank" rel="noreferrer">{a}</a></dd></div>)}</dl> : <p>Loading addresses.</p>}
+    <p>The source is at <a href="https://github.com/newjeudev2999/sorien" target="_blank" rel="noreferrer">github.com/newjeudev2999/sorien</a>. What we ship, day by day, is in the <a href="/changelog">changelog</a>.</p></>],
 ]
 
 const APP_LINK = ALPHA ? '#app' : APP_URL
 export default function Docs() {
-  const [c, set] = useState<Contracts>()
+  const [c, set] = useState<Contracts | undefined>(() => (globalThis as { __contracts?: Contracts }).__contracts)
   useEffect(() => { fetch('/config.json').then(r => r.json()).then(j => j.contracts && set(j.contracts)).catch(() => {}) }, [])
   const go = (id: string) => document.getElementById(`d-${id}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' })
   return <div className="docs">
     <header className="top"><a href={HOME_URL} className="brand" aria-label="Sorien home"><Seal s={34} /><Wordmark h={20} /></a>
-      <nav><a href={HOME_URL}>Home</a><a className="go small" href={APP_LINK}>Trade alpha</a></nav></header>
+      <nav><a href={HOME_URL}>Home</a><a href="/changelog">Changelog</a><a className="go small" href={APP_LINK}>Trade alpha</a></nav></header>
     <div className="docs-in">
       <aside><ul>{DOCS.map(([id, t]) => <li key={id}><button onClick={() => go(id)}>{t}</button></li>)}</ul></aside>
       <main><h1>Docs</h1>

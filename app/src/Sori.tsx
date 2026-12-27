@@ -73,7 +73,7 @@ export default function Sori() {
   const stats = [c?.priceUsd ? [<Price key="p" n={c.priceUsd} />, 'Price'] : null, c?.marketCapUsd ? [usd(c.marketCapUsd), 'Market cap'] : null, c?.liquidityUsd ? [usd(c.liquidityUsd), 'Liquidity'] : null, d?.holders ? [whole(d.holders), 'Holders'] : null, c?.volume24hUsd ? [usd(c.volume24hUsd), 'Traded in 24h'] : null].filter(Boolean) as [React.ReactNode, string][]
   return <div className="landing soripage">
     <header className="top"><a href="/" className="brand" aria-label="Sorien home"><Seal s={34} /><Wordmark h={20} /></a>
-      <nav><a href="/#how">How it works</a><a href="/sori" aria-current="page">$SORI</a><a href="/#docs">Docs</a><a className="go small" href={APP_URL.startsWith('#') ? '/' + APP_URL : APP_URL}>Trade alpha</a></nav></header>
+      <nav><a href="/#how">How it works</a><a href="/sori" aria-current="page">$SORI</a><a href="/docs">Docs</a><a className="go small" href={APP_URL.startsWith('#') ? '/' + APP_URL : APP_URL}>Trade alpha</a></nav></header>
     <main>
       <section className="burnstage"><Coin gone={burned == null ? 0 : Math.min(1, burned / TOKEN_START)} />
         <div className="bs-top"><h1>$SORI</h1><p>{burned ? <>A piece of this coin is gone. <br />We burned it.</> : 'The Sorien token.'}</p></div>
