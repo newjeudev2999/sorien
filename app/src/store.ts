@@ -429,6 +429,7 @@ class Store {
   }
   private async swap(signer: Signer, coin: Hex, buy: boolean, amount: bigint, slip: number, say: (s: string) => void) {
     const deadline = () => BigInt(Math.floor(Date.now() / 1000) + 180), maxFeeBps = this.info?.feeBps ?? 50n
+    if (this.old && buy) throw new Error('This is the previous vault. Buy in the new one.')
     const min = async (a: bigint) => { const q = await this.quote(coin, buy, a); if (q === 0n) throw new Error('This trade is too small to cover its fees'); return (q * BigInt(Math.round((100 - slip) * 100))) / 10_000n }
     if (buy) { await this.gather(signer, amount + (this.info?.fees.trade ?? 0n), say); await this.submit(signer, ETH, { kind: 'swap', amount, tokenOut: coin, minOut: await min(amount), deadline: deadline(), maxFeeBps }, '/relay', say); await this.settle(); return }
     let left = amount
