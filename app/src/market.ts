@@ -98,12 +98,22 @@ export function createMarket(cfg: MarketCfg, fetcher: typeof fetch = fetch, own?
     })
   }
   /** The feeds list a brand new coin before they know its price. The chain knows it already. */
-  const priced = async (xs: Coin[]) => { const bare = xs.filter(c => c.pair == null && !c.priceUsd).map(c => c.address).slice(0, 30); if (!bare.length) return xs; const m = new Map((await fromChain(bare).catch(() => [])).map(c => [c.address, c])); return xs.map(c => { const f = m.get(c.address); return f ? { ...f, name: c.name || f.name, imageUrl: c.imageUrl, launchedAt: c.launchedAt } : c }) }
+  const priced = async (xs: Coin[]) => { const bare = xs.filter(c => c.pair == null && !c.priceUsd).map(c => c.address).slice(0, 90); if (!bare.length) return xs; const m = new Map((await fromChain(bare).catch(() => [])).map(c => [c.address, c])); return xs.map(c => { const f = m.get(c.address); return f ? { ...f, name: c.name || f.name, imageUrl: c.imageUrl, launchedAt: c.launchedAt } : c }) }
   const byAddress = async (addrs: string[]): Promise<Coin[]> => {
     const want = [...new Set(addrs)].slice(0, 30), got = await priced(await listedCoins(want)), lost = () => want.filter(a => !got.some(c => c.address === a))
     if (lost().length) got.push(...await fromChain(lost()).catch(() => []))
     if (lost().length) got.push(...(await Promise.all(lost().slice(0, 6).map(elsewhere))).filter(Boolean) as Coin[])
     return got
+  }
+  /** The newest Pons coins, read from the chain as their pools open. Nothing is newer than this. */
+  async function launches(): Promise<Coin[]> {
+    if (!cfg.rpc) return []
+    const ask = async (method: string, params: unknown[]) => { const r = await fetcher(cfg.rpc!, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params }) }), j = await r.json() as Json; if (j.error) throw new Error(String(j.error.message)); return j.result }
+    const head = parseInt(await ask('eth_blockNumber', []), 16), logs = await ask('eth_getLogs', [{ address: manager, topics: ['0xdd466e674ea557f56295e2d0218a125ea4b4f0f6f3307b95f85e6110838d6438', null, '0x' + '0'.repeat(64)], fromBlock: '0x' + Math.max(0, head - 100_000).toString(16), toBlock: '0x' + head.toString(16) }]) as Json[]
+    const at = new Map<string, number>(); for (const l of logs) if (String(l.data).slice(154, 194).toLowerCase() === hook.slice(2)) at.set('0x' + String(l.topics[3]).slice(26).toLowerCase(), l.blockTimestamp ? parseInt(l.blockTimestamp, 16) * 1000 : Date.now() - (head - parseInt(l.blockNumber, 16)) * 135)
+    const newest = [...at.keys()].reverse().slice(0, 90), groups = [0, 30, 60].map(i => newest.slice(i, i + 30)).filter(g => g.length), got = (await Promise.all(groups.map(g => listedCoins(g).catch(() => [] as Coin[])))).flat(), known = await priced(got)
+    const rest = await fromChain(newest.filter(x => !got.some(c => c.address === x))).catch(() => [])
+    return [...known, ...rest].filter(c => at.has(c.address)).map(c => ({ ...c, launchedAt: at.get(c.address) })).sort((x, y) => y.launchedAt! - x.launchedAt!)
   }
   /** Coins found by name on the chain's explorer, for the ones no price feed has heard of. */
   const byName = async (q: string) => { const j = await get(`${B}/tokens?${new URLSearchParams({ q, type: 'ERC-20' })}`, 60); return ((j.items ?? []) as Json[]).map(t => String(t.address_hash ?? t.address ?? '').toLowerCase()).filter(isAddr).slice(0, 20) }
@@ -121,6 +131,7 @@ export function createMarket(cfg: MarketCfg, fetcher: typeof fetch = fetch, own?
     const addrs = (q.get('addresses') ?? '').toLowerCase().split(',').filter(isAddr), search = (q.get('search') ?? '').trim().toLowerCase().slice(0, 60)
     if (addrs.length) return { tokens: await byAddress(addrs), page: 1, pages: 1 }
     if (search) return { tokens: (await find(search)).slice(0, limit), page: 1, pages: 1 }
+    if (sort === 'new' && page === 1) { const fresh = await launches().catch(() => []); if (fresh.length) return { tokens: fresh.slice(0, limit), page, pages: 5 } }
     if (sort === 'new') return { tokens: await priced(uniq((await Promise.all([page * 2 - 1, page * 2].map(p => pools(`${N}/new_pools?page=${p}`)))).flat()).slice(0, limit)), page, pages: 5 }
     if (sort === 'volume') return { tokens: uniq((await Promise.all([ranked('h24_volume_usd_desc', [page * 2 - 1, page * 2]), older('h24_volume_usd_desc', page)])).flat()).sort((x, y) => usable(x, y) || y.volume24hUsd - x.volume24hUsd).slice(0, limit), page, pages: 5 }
     // Hot is what people are trading now. Page one looks at the busiest coins by swaps and by volume, so one big coin with few swaps is not missed.
