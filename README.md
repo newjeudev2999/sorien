@@ -6,6 +6,11 @@ The post-quantum private trading terminal on Robinhood Chain. ETH goes into a sh
 
 **Unaudited. Read this first.** The proofs use hashes only. There is no elliptic curve in them and no trusted setup, so the BN254 warning of 6 December 2026 doesn't apply to them. But the proof system was written for Sorien and no cryptographer has reviewed it. A mistake in it could let someone empty the vault. The vault is capped at 20 ETH (`HARD_CAP`), which can never be raised, and only a quarter of it, or 1.5 ETH if that's more, can leave in any hour. Nobody should put in more than they can lose.
 
+## Quantum resistant where it counts
+
+- **Proofs** use hashes only, with no elliptic curve for a quantum computer to break.
+- **Private notes** sent to other people are locked with both X25519 and ML-KEM-768, NIST's post-quantum standard. Both have to be broken to read one.
+
 ## How it works
 
 1. **In.** Each deposit uses a one-time address. ETH sent there can only become your private balance or go back to your refund wallet. Deposits come in fixed sizes: 0.005, 0.02, 0.05, 0.1, 0.2, 0.3, 0.4 and 0.5 ETH.
@@ -59,8 +64,7 @@ The ferry leaves when it's due and someone has the site open, or at the daily ch
 
 - No outside review yet.
 - The proof system is our own. See `stark/README.md` for exactly what it claims.
-- Notes sent to other people are locked with both X25519 and ML-KEM-768, NIST's post-quantum standard. Both have to be broken to read one.
-- Wallet signatures, Robinhood Chain itself, the bridge, the vault's owner key and the deposit refund keys still rely on ordinary curves. So Sorien's proofs and notes are built to be post-quantum, but the whole system isn't. Don't call it quantum proof.
+- Wallet signatures, Robinhood Chain itself, the bridge, the vault's owner key and the deposit refund keys still use ordinary curves, like everything on an EVM chain.
 - A proof is 87 KB. A trade uses about 4.9M gas in our tests, most of it paying for that data. The app shows the network fee before you confirm.
 - The ferry checks riders in one by one before it leaves. Check-in shows the size of each withdrawal, not where it goes.
 - Deposit screening only checks the wallet that paid directly, against the list you give it.
