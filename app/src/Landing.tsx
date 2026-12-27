@@ -5,6 +5,8 @@ import { startMotion } from './motion'
 import night from './art/night.webp'
 import nightPhone from './art/night-phone.webp'
 import men from './art/men.webp'
+import term from './art/terminal.webp'
+import termPhone from './art/terminal-phone.webp'
 import inArt from './art/in.webp'
 import insideArt from './art/inside.webp'
 import outArt from './art/out.webp'
@@ -45,7 +47,7 @@ function Hero() {
         <a className="go" href={APP_URL}>Trade alpha</a>
       </div>
       <div className="shot"><img className="men" src={men} alt="" width="380" height="409" />
-        <picture><source media="(max-width:600px)" srcSet="/terminal-phone.webp" /><img src="/terminal.webp" width="2000" height="640" alt="The Sorien terminal, open on $SORI: its chart, the buy panel and a private balance. The other coins shown are made up." fetchPriority="high" /></picture></div>
+        <picture><source media="(max-width:600px)" srcSet={termPhone} /><img src={term} width="2000" height="640" alt="The Sorien terminal, open on $SORI: its chart, the buy panel and a private balance. The other coins shown are made up." fetchPriority="high" /></picture></div>
     </div>
   </section>
 }
