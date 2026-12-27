@@ -90,9 +90,9 @@ export function createMarket(cfg: MarketCfg, fetcher: typeof fetch = fetch, own?
   const bare = new Map<string, { at: number; c: Coin }>()
   async function fromChain(addrs: string[]): Promise<Coin[]> {
     if (!cfg.rpc || !addrs.length) return []
-    // Asked for a few at a time, because the chain turns away big questions, and remembered for a minute.
-    const now = Date.now(), had = addrs.flatMap(a => { const h = bare.get(a); return h && now - h.at < 60_000 ? [h.c] : [] }), want = addrs.filter(a => !had.some(c => c.address === a)), out = [...had]
-    for (let i = 0; i < want.length; i += 24) for (const got of await Promise.all([0, 8, 16].map(k => want.slice(i + k, i + k + 8)).filter(g => g.length).map(g => readChain(g).catch(() => readChain(g)).catch(() => [] as Coin[])))) for (const c of got) { out.push(c); bare.set(c.address, { at: now, c }) }
+    // Asked for a few at a time, because the chain turns away big questions, and remembered for ten minutes, since nobody is trading these coins yet.
+    const now = Date.now(), had = addrs.flatMap(a => { const h = bare.get(a); return h && now - h.at < 600_000 ? [h.c] : [] }), want = addrs.filter(a => !had.some(c => c.address === a)), out = [...had]
+    for (let i = 0; i < want.length; i += 10) for (const got of await Promise.all([0, 5].map(k => want.slice(i + k, i + k + 5)).filter(g => g.length).map(g => readChain(g).catch(() => new Promise(ok => setTimeout(ok, 350)).then(() => readChain(g))).catch(() => [] as Coin[])))) for (const c of got) { out.push(c); bare.set(c.address, { at: now, c }) }
     if (bare.size > 2000) bare.clear()
     return out
   }
@@ -124,7 +124,7 @@ export function createMarket(cfg: MarketCfg, fetcher: typeof fetch = fetch, own?
     const at = new Map<string, number>(); for (const l of logs) if (String(l.data).slice(154, 194).toLowerCase() === hook.slice(2)) at.set('0x' + String(l.topics[3]).slice(26).toLowerCase(), Date.now() - (head - parseInt(l.blockNumber, 16)) * pace)
     const newest = [...at.keys()].reverse().slice(0, 90), groups = [0, 30, 60].map(i => newest.slice(i, i + 30)).filter(g => g.length), got = (await Promise.all(groups.map(g => listedCoins(g).catch(() => [] as Coin[])))).flat(), known = await priced(got)
     const rest = await fromChain(newest.filter(x => !got.some(c => c.address === x))).catch(() => [])
-    return [...known, ...rest].filter(c => at.has(c.address)).map(c => ({ ...c, launchedAt: at.get(c.address) })).sort((x, y) => y.launchedAt! - x.launchedAt!)
+    return [...known, ...rest].filter(c => at.has(c.address) && c.priceUsd > 0).map(c => ({ ...c, launchedAt: at.get(c.address) })).sort((x, y) => y.launchedAt! - x.launchedAt!)
   }
   /** Coins found by name on the chain's explorer, for the ones no price feed has heard of. */
   const byName = async (q: string) => { const j = await get(`${B}/tokens?${new URLSearchParams({ q, type: 'ERC-20' })}`, 60); return ((j.items ?? []) as Json[]).map(t => String(t.address_hash ?? t.address ?? '').toLowerCase()).filter(isAddr).slice(0, 20) }
