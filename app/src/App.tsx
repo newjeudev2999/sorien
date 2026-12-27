@@ -553,6 +553,9 @@ function Wallet({ go }: { go: (t: (typeof TABS)[number]) => void }) {
       <div className="w-legend"><span><i className="a" />ETH {Math.round(split * 100)}%</span><span><i className="b" />Coins {Math.round((1 - split) * 100)}%</span></div>
       <ul className="w-coins">{rows.slice(0, 4).map(r => <li key={r.t}><button onClick={() => { if (r.c) { store.coin = r.c; store.bump() } }}>{r.c ? <Pic c={r.c} /> : <span className="pic">?</span>}<b>{r.c?.symbol ?? short(r.t)}</b><span className="money">{amt(r.b)}</span><em className="money">{r.c ? usd(r.v) : '…'}</em></button></li>)}</ul></>}
     {leaving > 0 && <button className="w-ferry" onClick={() => go('Withdraw')}><span className="dot" />{num(leaving)} ETH waiting for the next ferry</button>}
+    {s.before === 'looking' ? <p className="w-old">Checking the previous vault for your money…</p>
+      : s.before === 'found' ? <button className="w-old got" onClick={() => s.visit(true)}><span><b>{s.left > 0n ? `${num(Number(formatEther(s.left)))} ETH` : 'Your coins'}{s.left > 0n && s.leftCoins ? ' and some coins' : ''}</b> in the previous vault</span><em>Take it out</em></button>
+      : s.before !== 'none' && total === 0 && <button className="w-old" onClick={() => s.visit(true)}>Had money here before today? Open the previous vault</button>}
     <div className="two"><button onClick={() => go('Deposit')}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M6 13l6 6 6-6" /></svg>Deposit</button><button onClick={() => go('Withdraw')}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V5M6 11l6-6 6 6" /></svg>Withdraw</button></div>
   </div>
 }

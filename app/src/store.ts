@@ -100,14 +100,16 @@ class Store {
   /** A coin that can be watched here but not traded. */
   closed(c: Coin) { return c.pair != null && !this.open }
   /** ETH still sitting in the previous vault. Looked up once, after this vault has been read. */
-  left = 0n; leftCoins = false; private asked = false
+  left = 0n; leftCoins = false; private asked = false; private seen = false; private tries = 0
+  /** What the balance card says about the previous vault: still looking, found something, nothing there, or couldn't look. */
+  get before(): 'none' | 'looking' | 'found' | 'empty' | 'failed' { return !this.cfg?.old || !this.seed ? 'none' : this.left > 0n || this.leftCoins ? 'found' : this.seen ? 'empty' : this.tries > 2 ? 'failed' : 'looking' }
   private async lookBack() {
     if (this.asked || !this.cfg.old || !this.seed) return; this.asked = true
     try {
       const was = new Chain(this.pub, this.cfg.old, this.cfg.chainId); await was.sync(); const seed = this.seed; let eth = 0n, coins = false
       for (const { n } of this.bags) for (const v of [this.acct(n).main.view, this.acct(n).agent.view]) { await was.prepare(v); for (const x of was.notes(v)) if (same(x.token, ETH)) eth += x.amount; else coins = true }
-      if (this.seed === seed) { this.left = eth; this.leftCoins = coins; this.bump() }
-    } catch { this.asked = false }
+      if (this.seed === seed) { this.left = eth; this.leftCoins = coins; this.seen = true; this.bump() }
+    } catch { this.asked = false; this.tries++; this.bump() }
   }
 
   async start() {
@@ -324,7 +326,7 @@ class Store {
     // Asked for side by side, so a slow server never holds up the balance.
     const info = (async () => { try { this.info = await this.call('/info'); if (this.info!.nextFerry < Date.now()) void this.call('/sail').catch(() => {}) } catch { this.info = null } this.bump() })()
     try {
-      await this.chain.sync(); this.syncError = ''; this.misses = 0
+      void this.lookBack(); await this.chain.sync(); this.syncError = ''; this.misses = 0
       const seed = this.seed, bags = seed ? this.bags.map(b => ({ n: b.n, ...this.acct(b.n) })) : []
       for (const a of bags) { await this.chain.prepare(a.main.view); await this.chain.prepare(a.agent.view) }
       if (seed && this.seed === seed) {
@@ -334,7 +336,7 @@ class Store {
         const free = (v: View) => this.chain!.notes(v).filter(n => !held.size || !held.has(String(nullifierOf(n, v.nullKey))))
         this.purse = Object.fromEntries(bags.map(a => [a.n, { notes: free(a.main.view), pocket: free(a.agent.view) }]))
       }
-      this.synced = true; void this.lookBack(); void this.keepHeld().catch(() => {}); for (const b of bags) if (!this.boxes[b.n]) void this.box(b.n).catch(() => {}); void this.findBags().catch(() => { this.looked = null })
+      this.synced = true; void this.keepHeld().catch(() => {}); for (const b of bags) if (!this.boxes[b.n]) void this.box(b.n).catch(() => {}); void this.findBags().catch(() => { this.looked = null })
     // One dropped request is normal, on a phone most of all. It only says so when the chain has been out of reach for a while.
     } catch { if (++this.misses >= 4) this.syncError = 'Can’t reach Robinhood Chain right now. Your money is safe, and this keeps trying.' }
     this.bump(); await info

@@ -948,3 +948,7 @@ html.midnight .app{--glass:#080c17;--paper:#0f1424}html.midnight .app .side>:is(
 
 /* Changelog */
 .docs-in.days{display:block}.docs-in.days main{max-width:46rem;margin:0 auto}.days time{display:block;color:var(--soft);font-size:1rem}.days section h2{margin-top:.3rem}.days ul{list-style:disc;margin:1rem 0 0;padding-left:1.2rem;display:grid;gap:.6rem}.days li{line-height:1.5}.days a{overflow-wrap:anywhere}
+
+/* The previous vault, in the balance card */
+.app .side .w-old{display:block;width:100%;height:auto;margin:.9rem 0 0;padding:0;background:none;box-shadow:none;color:var(--soft);font-size:.95rem;font-weight:560;text-align:left;line-height:1.35}.app .side button.w-old:not(.got){text-decoration:underline;text-underline-offset:3px}
+.app .side .w-old.got{display:flex;align-items:center;justify-content:space-between;gap:.8rem;padding:.75rem .8rem .75rem 1rem;border-radius:1rem;background:#ffdfe8;color:#1a0f14}.app .side .w-old.got em{flex:none;font-style:normal;font-weight:680;background:#1a0f14;color:#fff;border-radius:99px;padding:.45rem .9rem}
