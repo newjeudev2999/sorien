@@ -940,3 +940,8 @@ html.midnight .app{--glass:#080c17;--paper:#0f1424}html.midnight .app .side>:is(
 @media(min-width:601px) and (max-width:900px){.landing .pc{aspect-ratio:2.2}.landing .pc-inside img{object-position:50% 30%}}
 @media(max-width:900px){.landing .sheet{padding-bottom:.6rem}.end2{margin-bottom:0}}
 @media(max-width:600px){.end2,.end2>div{min-height:43rem}.end2 img{top:auto;bottom:0;height:calc(100% - 6rem);-webkit-mask-image:linear-gradient(transparent,#000 9rem);mask-image:linear-gradient(transparent,#000 9rem)}}
+
+/* Eight sizes, and the way back into the previous vault */
+.discs.many{grid-auto-flow:row;grid-auto-columns:auto;grid-template-columns:repeat(4,1fr);gap:.5rem .2rem}.discs.many:has(button:nth-child(9)){grid-template-columns:repeat(5,1fr)}
+.oldv{display:flex;align-items:center;justify-content:space-between;gap:1rem;margin:0 0 .8rem;padding:.8rem .9rem .8rem 1.2rem;border-radius:18px;background:#1a0f14;color:#ffe3ea}.oldv p{margin:0;line-height:1.4}.oldv b{color:#fff}.oldv button{flex:none;height:2.6rem;padding:0 1.2rem;border-radius:99px;background:#f78db1;color:#1a0f14;font-weight:640}
+@media(max-width:700px){.oldv{flex-direction:column;align-items:flex-start}}

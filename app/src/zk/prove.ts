@@ -7,7 +7,7 @@ export type ProofStruct = {
 /** Runs stark/stark.c. Takes 10 public values, 59 private ones and 32 random bytes. Returns an empty array if the statement is false. */
 export type Prover = (input: Uint8Array, force?: boolean) => Promise<Uint8Array>
 export type Action =
-  | { kind: 'swap'; amount: bigint; tokenOut: Hex; minOut: bigint; deadline: bigint; maxFeeBps: bigint }
+  | { kind: 'swap'; amount: bigint; tokenOut: Hex; minOut: bigint; deadline: bigint; maxFeeBps: bigint; route?: Hex }
   | { kind: 'withdraw'; amount: bigint; recipient: Hex }
   | { kind: 'send'; amount: bigint; to: { account: bigint; encPublic: Uint8Array; kemPublic: Uint8Array; noteKey?: Uint8Array } }
 
@@ -15,6 +15,8 @@ export type Request = {
   chainId: number; vault: Hex; signer: Signer; tree: Tree
   token: Hex; inputs: Note[]; action: Action
   relayer?: Hex; relayFee?: bigint
+  /** False for the first vault, which had one way to trade and no field for a route. */
+  routed?: boolean
   /** Tests only. */
   tamper?: (w: Record<string, any>) => void; force?: boolean
 }
@@ -65,6 +67,7 @@ export async function prove(r: Request, run: Prover): Promise<{ proof: ProofStru
     note1: encryptNote(outs[1], encTo[1]),
     // The result of a swap is only known on chain, so its note carries amount 0 and is completed from the event.
     legNote: swap ? encryptNote({ amount: 0n, token: action.tokenOut, blinding: legBlinding }, view) : '0x',
+    ...(r.routed === false ? {} : { route: swap ? action.route ?? '0x' : '0x' }),
   }
   const witness: Record<string, any> = {
     root: r.tree.root,

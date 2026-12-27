@@ -5,7 +5,10 @@ import {Test} from "forge-std/Test.sol";
 import {ERC20} from "@openzeppelin/contracts/token/ERC20/ERC20.sol";
 import {SorienVault, IVerifier, IAdapter} from "../src/SorienVault.sol";
 import {SorienGate, IVaultDeposit} from "../src/SorienGate.sol";
-import {SwapAdapter, IPoolManager} from "../src/SwapAdapter.sol";
+import {IPoolManager} from "../src/SwapAdapter.sol";
+import {RouteAdapter, Hop, IV3Factory, ICurveFactory, IWETH} from "../src/RouteAdapter.sol";
+import {Rehearsal, IRouted} from "../src/Rehearsal.sol";
+import {MockWETH, MockV3Factory, MockV3Pool, MockCurves, MockCurve} from "../src/mocks/MockVenues.sol";
 import {MockPools, MockCoin} from "../src/mocks/MockPools.sol";
 
 /// Accepts every proof. These tests cover the contracts' own rules. Real proofs are tested in e2e/run.ts.
@@ -23,7 +26,7 @@ contract FakeCoin is ERC20 {
 
 contract SorienTest is Test {
     address owner = makeAddr("owner"); address op = makeAddr("op"); address alice = makeAddr("alice"); address relayer = makeAddr("relayer");
-    MockPools m; MockCoin cat; SwapAdapter ad; SorienVault v; SorienGate g; address H;
+    MockPools m; MockCoin cat; RouteAdapter ad; MockWETH weth; MockV3Factory v3; MockCurves curves; SorienVault v; SorienGate g; address H;
     uint256 n = 100;
 
     function _deploy(IVerifier ver) internal { _deploy(ver, 20 ether); }
@@ -36,16 +39,20 @@ contract SorienTest is Test {
     function setUp() public {
         m = new MockPools(); vm.deal(address(this), 1000 ether);
         cat = m.launch{value: 100 ether}("CAT");
-        ad = new SwapAdapter(IPoolManager(address(m)), address(m), owner);
+        weth = new MockWETH(); v3 = new MockV3Factory(); curves = new MockCurves();
+        ad = new RouteAdapter(IPoolManager(address(m)), IV3Factory(address(v3)), ICurveFactory(address(curves)), IWETH(address(weth)));
         _deploy(new Yes()); H = v.ETH();
     }
+    function _h(uint8 venue, address to, uint24 fee) internal view returns (Hop memory) { return Hop(venue, to, fee, 200, address(m)); }
+    function _r(Hop memory a) internal pure returns (bytes memory) { Hop[] memory h = new Hop[](1); h[0] = a; return abi.encode(h); }
+    function _r(Hop memory a, Hop memory b) internal pure returns (bytes memory) { Hop[] memory h = new Hop[](2); (h[0], h[1]) = (a, b); return abi.encode(h); }
     function _in(uint256 size) internal {
         uint256 pc = ++n; address b = g.boxAddress(pc, alice); vm.deal(b, size + 0.01 ether);
         vm.prank(op); g.enter(pc, alice, size, 0.01 ether, "");
     }
     function _p() internal returns (SorienVault.Proof memory p) { p.root = v.root(); p.nullifiers = [++n, ++n]; p.commitments = [++n, ++n]; p.proof = hex"01"; }
     function _buy(uint256 a) internal view returns (SorienVault.ExtData memory e) {
-        e.token = H; e.amount = a; e.tokenOut = address(cat); e.minOut = 1; e.legPartial = 7; e.deadline = block.timestamp; e.maxFeeBps = 50; e.relayer = relayer; e.relayFee = 0.001 ether;
+        e.token = H; e.amount = a; e.tokenOut = address(cat); e.minOut = 1; e.legPartial = 7; e.deadline = block.timestamp; e.maxFeeBps = 50; e.relayer = relayer; e.relayFee = 0.001 ether; e.route = _r(_h(0, address(cat), 0));
     }
     function _out(uint256 a, address to) internal view returns (SorienVault.ExtData memory e) { e.token = H; e.amount = a; e.recipient = to; e.relayer = relayer; e.relayFee = 0.001 ether; }
 
@@ -78,7 +85,7 @@ contract SorienTest is Test {
         v.transact(_p(), _buy(4 ether)); // coins still count
         assertApproxEqAbs(v.exposure(), 5 ether, 0.01 ether);
         vm.deal(g.boxAddress(1, alice), 1 ether); vm.prank(op); vm.expectRevert(SorienVault.OverCap.selector); g.enter(1, alice, 0.1 ether, 0, "");
-        SorienVault.ExtData memory e = _buy(0); e.token = address(cat); e.tokenOut = H; e.amount = cat.balanceOf(address(v));
+        SorienVault.ExtData memory e = _buy(0); e.token = address(cat); e.tokenOut = H; e.route = _r(_h(0, address(0), 0)); e.amount = cat.balanceOf(address(v));
         v.transact(_p(), e);
         assertEq(v.totalInvested(), 0); assertEq(v.exposure(), address(v).balance);
     }
@@ -91,17 +98,18 @@ contract SorienTest is Test {
         _in(1 ether); v.transact(_p(), _buy(0.5 ether));
         uint256 c = cat.balanceOf(address(v)); assertGt(c, 0);
         assertEq(relayer.balance, 0.001 ether); assertEq(owner.balance, 0.0025 ether); assertEq(cat.balanceOf(address(ad)), 0);
-        SorienVault.ExtData memory e = _buy(0); e.token = address(cat); e.tokenOut = H; e.amount = c;
+        SorienVault.ExtData memory e = _buy(0); e.token = address(cat); e.tokenOut = H; e.route = _r(_h(0, address(0), 0)); e.amount = c;
         v.transact(_p(), e); assertEq(cat.balanceOf(address(v)), 0); assertEq(relayer.balance, 0.002 ether); assertEq(address(ad).balance, 0);
     }
     function test_fakeCoinRefused() public {
         _in(1 ether); FakeCoin f = new FakeCoin(cat); SorienVault.ExtData memory e = _buy(0.5 ether); e.tokenOut = address(f);
-        SorienVault.Proof memory p = _p(); vm.expectRevert(abi.encodeWithSelector(SwapAdapter.NoPool.selector, address(f))); v.transact(p, e);
+        SorienVault.Proof memory p = _p(); vm.expectRevert(RouteAdapter.BadRoute.selector); v.transact(p, e); // the route pays out the real coin
+        e.route = _r(_h(0, address(f), 0)); vm.expectRevert(); v.transact(p, e);
     }
     function test_minOutIsAfterFees() public {
         _in(1 ether); v.transact(_p(), _buy(0.5 ether)); uint256 c = cat.balanceOf(address(v));
         uint256 gross = m.quote(address(cat), false, c);
-        SorienVault.ExtData memory e = _buy(0); e.token = address(cat); e.tokenOut = H; e.amount = c; e.minOut = gross;
+        SorienVault.ExtData memory e = _buy(0); e.token = address(cat); e.tokenOut = H; e.route = _r(_h(0, address(0), 0)); e.amount = c; e.minOut = gross;
         SorienVault.Proof memory p = _p(); vm.expectRevert(); v.transact(p, e);
         e.minOut = gross - (gross * 50) / 10_000 - 0.001 ether; v.transact(p, e);
     }
@@ -172,7 +180,7 @@ contract SorienTest is Test {
         v.transact(_p(), _buy(1 ether));
         SorienVault.Proof memory p = _p(); SorienVault.ExtData memory e = _buy(1 ether);
         vm.expectRevert(); v.transact(p, e);
-        SorienVault.ExtData memory s = _buy(0); s.token = address(cat); s.tokenOut = H; s.amount = cat.balanceOf(address(v)); s.relayFee = 0.001 ether;
+        SorienVault.ExtData memory s = _buy(0); s.token = address(cat); s.tokenOut = H; s.route = _r(_h(0, address(0), 0)); s.amount = cat.balanceOf(address(v)); s.relayFee = 0.001 ether;
         v.transact(_p(), s); // the ETH came back
         v.transact(p, e);
     }
@@ -190,13 +198,89 @@ contract SorienTest is Test {
 
     // ---- routes ----
     function test_adapterKeepsNothingAndRefusesStrangers() public {
-        vm.expectRevert(SwapAdapter.OnlyManager.selector); ad.unlockCallback("");
-        vm.deal(address(this), 1 ether); ad.buy{value: 1 ether}(address(cat), 1, block.timestamp);
+        vm.expectRevert(RouteAdapter.OnlyManager.selector); ad.unlockCallback("");
+        vm.expectRevert(RouteAdapter.OnlyPool.selector); ad.uniswapV3SwapCallback(1, 1, abi.encode(address(weth)));
+        bytes memory r = _r(_h(0, address(cat), 0));
+        ad.buy{value: 1 ether}(address(cat), 1, block.timestamp, r);
         assertEq(address(ad).balance, 0); assertEq(cat.balanceOf(address(ad)), 0); assertGt(cat.balanceOf(address(this)), 0);
-        vm.expectRevert(SwapAdapter.Expired.selector); ad.buy{value: 0}(address(cat), 1, block.timestamp - 1);
+        vm.expectRevert(RouteAdapter.Expired.selector); ad.buy{value: 0}(address(cat), 1, block.timestamp - 1, r);
     }
-    function test_onlyOwnerSetsRoutesAndOnlyToRealPools() public {
-        vm.expectRevert(); ad.setRoute(address(cat), 3000, 60, address(0));
-        vm.prank(owner); vm.expectRevert(abi.encodeWithSelector(SwapAdapter.NoPool.selector, address(cat))); ad.setRoute(address(cat), 3000, 60, address(0));
+    /// Buys through the vault along `inn`, sells everything along `out`, and checks nothing is left anywhere it shouldn't be.
+    function _there(address coin, bytes memory inn, bytes memory out) internal {
+        _in(1 ether);
+        SorienVault.ExtData memory e = _buy(0.1 ether); e.tokenOut = coin; e.route = inn; v.transact(_p(), e);
+        uint256 c = ERC20(coin).balanceOf(address(v)); assertGt(c, 0); uint256 was = address(v).balance;
+        SorienVault.ExtData memory s = _buy(0); s.token = coin; s.tokenOut = H; s.amount = c; s.route = out; v.transact(_p(), s);
+        assertGt(address(v).balance - was, 0.07 ether); assertEq(ERC20(coin).balanceOf(address(v)), 0); assertEq(v.totalInvested(), 0);
+        assertEq(address(ad).balance, 0); assertEq(ERC20(coin).balanceOf(address(ad)), 0); assertEq(weth.balanceOf(address(ad)), 0);
+    }
+    function _usd() internal returns (MockCoin usd) {
+        usd = new MockCoin("USD"); MockV3Pool p = v3.open(usd, weth, 500); weth.deposit{value: 100 ether}(); weth.transfer(address(p), 100 ether); usd.transfer(address(p), 3e23);
+    }
+    function test_v3Pool() public { MockCoin usd = _usd(); _there(address(usd), _r(_h(1, address(usd), 500)), _r(_h(1, address(0), 500))); }
+    function test_curve() public {
+        (MockCoin t,) = curves.launch{value: 5 ether}("EGG", address(0)); _there(address(t), _r(_h(2, address(t), 0)), _r(_h(2, address(0), 0)));
+    }
+    function test_twoStepsThroughAnotherAsset() public {
+        MockCoin usd = _usd(); (MockCoin t, MockCurve c) = curves.launch("PAIR", address(usd)); usd.transfer(address(c), 1e22);
+        // The curve counts one unit of quote to start with, so a little USD moves it a long way. What matters is that both steps line up.
+        _in(1 ether); SorienVault.ExtData memory e = _buy(0.1 ether); e.tokenOut = address(t); e.route = _r(_h(1, address(usd), 500), _h(2, address(t), 0)); v.transact(_p(), e);
+        uint256 got = t.balanceOf(address(v)); assertGt(got, 0);
+        SorienVault.ExtData memory s = _buy(0); s.token = address(t); s.tokenOut = H; s.amount = got; s.route = _r(_h(2, address(usd), 0), _h(1, address(0), 500)); v.transact(_p(), s);
+        assertEq(t.balanceOf(address(v)), 0); assertEq(usd.balanceOf(address(ad)), 0); assertEq(address(ad).balance, 0); assertEq(usd.allowance(address(ad), address(c)), 0);
+    }
+    function test_poolThatRunsDryIsRefused() public {
+        MockCoin usd = _usd(); MockV3Pool(v3.getPool(address(usd), address(weth), 500)).runDry(0.05 ether);
+        bytes memory r = _r(_h(1, address(usd), 500)); vm.expectRevert(RouteAdapter.PartialFill.selector); ad.buy{value: 0.1 ether}(address(usd), 1, block.timestamp, r);
+    }
+    function test_badRoutes() public {
+        Hop[] memory none = new Hop[](0); Hop[] memory five = new Hop[](5); for (uint256 i; i < 5; ++i) five[i] = _h(0, i % 2 == 0 ? address(cat) : address(0), 0);
+        vm.expectRevert(RouteAdapter.BadRoute.selector); ad.buy{value: 1 ether}(address(cat), 1, block.timestamp, abi.encode(none));
+        vm.expectRevert(RouteAdapter.BadRoute.selector); ad.buy{value: 1 ether}(address(cat), 1, block.timestamp, abi.encode(five));
+        bytes memory r = _r(_h(3, address(cat), 0)); vm.expectRevert(RouteAdapter.BadRoute.selector); ad.buy{value: 1 ether}(address(cat), 1, block.timestamp, r);
+        r = _r(_h(1, address(cat), 777)); vm.expectRevert(RouteAdapter.NoPool.selector); ad.buy{value: 1 ether}(address(cat), 1, block.timestamp, r);
+        r = _r(_h(2, address(cat), 0)); vm.expectRevert(RouteAdapter.NoPool.selector); ad.buy{value: 1 ether}(address(cat), 1, block.timestamp, r);
+    }
+    function test_routeOnlyBelongsOnATrade() public {
+        _in(1 ether); SorienVault.ExtData memory e = _out(0.5 ether, alice); e.route = hex"01"; SorienVault.Proof memory p = _p(); vm.expectRevert(SorienVault.BadExtData.selector); v.transact(p, e);
+    }
+    /// The coin of an attacker calls back into everything while the vault is mid-trade.
+    function test_hostileCoinGetsNothing() public {
+        _in(1 ether); _in(1 ether); Hostile bad = new Hostile(v, ad); MockV3Pool p = v3.open(bad, weth, 10000);
+        weth.deposit{value: 1 ether}(); weth.transfer(address(p), 1 ether); bad.mint(address(p), 1e27); bad.arm();
+        SorienVault.ExtData memory e = _buy(0.1 ether); e.tokenOut = address(bad); e.route = _r(_h(1, address(bad), 10000)); uint256 was = address(v).balance;
+        v.transact(_p(), e); assertEq(bad.wins(), 0); assertGt(bad.tries(), 0); assertEq(address(v).balance, was - 0.101 ether);
+    }
+    function test_rehearsalMatchesTheRealTrade() public {
+        _in(1 ether); bytes memory r = _r(_h(0, address(cat), 0)); uint256 snap = vm.snapshotState();
+        bytes memory real = address(v).code; vm.etch(address(v), type(Rehearsal).runtimeCode); uint256 said = Rehearsal(payable(address(v))).rehearse(IRouted(address(ad)), address(cat), true, 0.5 ether - 0.0025 ether, r);
+        vm.revertToState(snap); assertEq(address(v).code, real); v.transact(_p(), _buy(0.5 ether)); assertEq(cat.balanceOf(address(v)), said);
+    }
+
+    // ---- writing off worthless coins ----
+    function test_writeOffFreesTheCapAndMovesNothing() public {
+        for (uint256 i; i < 5; ++i) _in(1 ether); v.transact(_p(), _buy(1 ether)); uint256 eth = address(v).balance; uint256 c = cat.balanceOf(address(v));
+        vm.expectRevert(); v.writeOff(address(cat));
+        vm.prank(owner); v.writeOff(address(cat)); assertEq(v.totalInvested(), 0); assertEq(address(v).balance, eth); assertEq(cat.balanceOf(address(v)), c);
+        SorienVault.ExtData memory e = _buy(0); e.token = address(cat); e.tokenOut = H; e.route = _r(_h(0, address(0), 0)); e.amount = c; v.transact(_p(), e); // still sells
+        assertEq(cat.balanceOf(address(v)), 0);
+    }
+}
+
+contract Hostile is ERC20("Bad", "BAD") {
+    SorienVault v; RouteAdapter ad; bool on; uint256 public tries; uint256 public wins;
+    constructor(SorienVault v_, RouteAdapter a_) { v = v_; ad = a_; }
+    function mint(address to, uint256 n) external { _mint(to, n); }
+    function arm() external { on = true; }
+    receive() external payable {}
+    function _update(address f, address t, uint256 n) internal override {
+        super._update(f, t, n); if (!on) return; on = false; ++tries;
+        SorienVault.Proof memory p; SorienVault.ExtData memory e;
+        try v.transact(p, e) { ++wins; } catch {}
+        try v.collect(address(this)) { ++wins; } catch {}
+        try ad.sell(address(this), 0, 0, block.timestamp, "") { ++wins; } catch {}
+        try ad.buy(address(this), 0, block.timestamp, "") { ++wins; } catch {}
+        try ad.uniswapV3SwapCallback(1, 1, abi.encode(address(ad.weth()))) { ++wins; } catch {}
+        on = true;
     }
 }

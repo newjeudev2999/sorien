@@ -31,7 +31,8 @@ jobs:
           forge script script/Deploy.s.sol --rpc-url $RPC --broadcast --slow | tee out.txt
           get() { grep -oE "DEPLOYED $1 0x[0-9a-fA-F]{40}" out.txt | head -1 | cut -d' ' -f3; }
           V=$(get vault) G=$(get gate) A=$(get adapter); test -n "$V" -a -n "$G" -a -n "$A"
-          jq --arg v $V --arg g $G --arg a $A --argjson b $BLOCK '.contracts={vault:$v,gate:$g,adapter:$a,deployBlock:$b}' ../app/public/config.json > c && mv c ../app/public/config.json
+          # The vault in use becomes the previous one, so people can still take their money out of it.
+          jq --arg v $V --arg g $G --arg a $A --argjson b $BLOCK '(if .contracts and ((.contracts.version // 1) < 2) then .old=(.contracts+{sizes:.sizes}) else . end) | .contracts={vault:$v,gate:$g,adapter:$a,deployBlock:$b,version:2} | .sizes=["0.005","0.02","0.05","0.1","0.2","0.3","0.4","0.5"]' ../app/public/config.json > c && mv c ../app/public/config.json
       - run: |
           git config user.name "github-actions[bot]" && git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add app/public/config.json && git commit -m "Contract addresses" && git push

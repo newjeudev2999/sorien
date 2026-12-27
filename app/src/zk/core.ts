@@ -85,8 +85,9 @@ export function decryptNote(data: Hex, v: View): Pick<Note, 'amount' | 'token' |
 
 const DEPOSIT_TAG = BigInt(keccak256(toBytes('sorien.deposit'))) % FIELD
 /** Recoverable from the seed, so a deposit can always be found again on another device. */
-export const depositBlinding = (v: View, i: number) => poseidon2([poseidon2([v.nullKey, DEPOSIT_TAG]), BigInt(i)])
-export const depositPartial = (v: View, i: number) => partialOf(v.account, depositBlinding(v, i))
+/** Each vault gets its own set. Without that, the same deposit made in two vaults would look the same, and tie them to one person. The first vault had none. */
+export const depositBlinding = (v: View, i: number, vault?: Hex) => poseidon2([vault ? poseidon2([poseidon2([v.nullKey, DEPOSIT_TAG]), BigInt(vault)]) : poseidon2([v.nullKey, DEPOSIT_TAG]), BigInt(i)])
+export const depositPartial = (v: View, i: number, vault?: Hex) => partialOf(v.account, depositBlinding(v, i, vault))
 
 // ---------- Merkle tree ----------
 
@@ -119,8 +120,10 @@ export class Tree {
 export type ExtData = {
   token: Hex; amount: bigint; recipient: Hex; tokenOut: Hex; minOut: bigint; legPartial: bigint; deadline: bigint
   relayer: Hex; relayFee: bigint; maxFeeBps: bigint; note0: Hex; note1: Hex; legNote: Hex
+  /** The pools a trade goes through. The first vault has no such field, and must not be given one. */
+  route?: Hex
 }
-export const EXT_TUPLE = {
+export const EXT_TUPLE_V1 = {
   type: 'tuple', name: 'e', components: [
     { name: 'token', type: 'address' }, { name: 'amount', type: 'uint256' }, { name: 'recipient', type: 'address' },
     { name: 'tokenOut', type: 'address' }, { name: 'minOut', type: 'uint256' }, { name: 'legPartial', type: 'uint256' },
@@ -128,5 +131,6 @@ export const EXT_TUPLE = {
     { name: 'maxFeeBps', type: 'uint256' }, { name: 'note0', type: 'bytes' }, { name: 'note1', type: 'bytes' }, { name: 'legNote', type: 'bytes' },
   ],
 } as const
+export const EXT_TUPLE = { ...EXT_TUPLE_V1, components: [...EXT_TUPLE_V1.components, { name: 'route', type: 'bytes' }] } as const
 export const hashExt = (chainId: number, vault: Hex, e: ExtData) =>
-  BigInt(keccak256(encodeAbiParameters([{ type: 'uint256' }, { type: 'address' }, EXT_TUPLE], [BigInt(chainId), vault, e]))) % FIELD
+  BigInt(keccak256(encodeAbiParameters([{ type: 'uint256' }, { type: 'address' }, e.route === undefined ? EXT_TUPLE_V1 : EXT_TUPLE], [BigInt(chainId), vault, e as Required<ExtData>]))) % FIELD

@@ -2,7 +2,7 @@
 // It can refuse or delay a request. It cannot change one, and it cannot move user funds.
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http'
 import { encodeFunctionData, getAddress, isAddress, type Hex, type PublicClient, type WalletClient } from 'viem'
-import { gateAbi, vaultAbi, type Contracts } from '../app/src/zk/chain'
+import { gateAbi, routed, vaultAbi as abi2, vaultAbiV1, type Contracts } from '../app/src/zk/chain'
 import { FIELD, ETH, ZERO, hashExt, type ExtData } from '../app/src/zk/core'
 import type { ProofStruct } from '../app/src/zk/prove'
 import { Busy, json, unjson, type State, type Ticket } from './state'
@@ -19,7 +19,7 @@ type Opts = {
 class Refuse extends Error { constructor(public status: number, m: string) { super(m) } }
 
 export function createRelayer(o: Opts) {
-  const { pub, wallet, c } = o
+  const { pub, wallet, c } = o, two = routed(c), vaultAbi = (two ? abi2 : vaultAbiV1) as typeof abi2
   const me = wallet.account!.address
   const now = o.now ?? Date.now
   const { state } = o
@@ -47,7 +47,7 @@ export function createRelayer(o: Opts) {
     const ok = p && e && [p.root, ...(p.nullifiers ?? []), ...(p.commitments ?? []), e.amount, e.minOut, e.legPartial, e.deadline, e.relayFee, e.maxFeeBps].every(u)
       && p.nullifiers?.length === 2 && p.commitments?.length === 2 && typeof p.proof === 'string' && /^0x[0-9a-f]{173888}$/i.test(p.proof) && [e.token, e.recipient, e.tokenOut, e.relayer].every((a: any) => isAddress(a, { strict: false }))
       && [e.note0, e.note1, e.legNote].every((n: any) => typeof n === 'string' && /^0x([0-9a-f]{2}){0,1244}$/i.test(n))
-    if (!ok) throw new Refuse(400, 'Malformed request')
+    if (!ok || (two ? typeof e.route !== 'string' || !/^0x([0-9a-f]{2}){0,1024}$/i.test(e.route) : e.route !== undefined)) throw new Refuse(400, 'Malformed request')
     if (getAddress(e.relayer) !== getAddress(me)) throw new Refuse(400, 'This was made for another relayer')
     return { proof: p, ext: e }
   }

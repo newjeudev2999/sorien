@@ -2,19 +2,19 @@ import { RP_ID, TOKEN } from './site'
 import { FAKE, isFake, isOurs, worse } from './guard'
 import { useSyncExternalStore } from 'react'
 import { createPublicClient, createWalletClient, defineChain, formatEther, http, encodeAbiParameters, isAddress, keccak256, parseAbiItem, concat, toHex, type Hex, type PublicClient } from 'viem'
-import { hottest, createMarket, usable } from './market'
+import { hottest, createMarket, openAll, usable } from './market'
 import { cut, nextLeg, RETRY, shrink, sold, stopAt, type Exit } from './exits'
 import { GONE, LATE, limit, split, waits, type Quiet } from './quiet'
 import { privateKeyToAccount } from 'viem/accounts'
-import { Chain, balances, gateAbi, type Contracts } from './zk/chain'
+import { Chain, balances, gateAbi, routed, type Contracts, type Venues } from './zk/chain'
 import { ETH, complete, depositBlinding, depositPartial, deriveAccount, encryptNote, nullifierOf, parseAddress, partialOf, toAddress, type Note, type Signer, type View } from './zk/core'
 import { pickNotes, prove, type Action, type Prover } from './zk/prove'
 
-export type Coin = { /** What it trades against, when that isn't an ETH pool the vault can use. Such a coin can be watched but not traded. */ pair?: string; pool?: string; creator?: string; liquiditySealed?: boolean; volume1hUsd?: number; volume6hUsd?: number; traders1h?: number; swaps?: number; supply?: string; burned?: string; launchedAt?: number; liquidityUsd?: number; graduation?: { stage: string; progressBps: number }; address: Hex; name: string; symbol: string; imageUrl: string | null; priceUsd: number; price: string; marketCapUsd: number; volume24hUsd: number; change24hPct: number | null; holders?: number; quote: { native: boolean; usd: number } }
+export type Coin = { /** What it trades against, when that isn't an ETH pool the vault can use. Such a coin can be watched but not traded. */ pair?: string; /** The address of that other side. */ against?: string; pool?: string; creator?: string; liquiditySealed?: boolean; volume1hUsd?: number; volume6hUsd?: number; traders1h?: number; swaps?: number; supply?: string; burned?: string; launchedAt?: number; liquidityUsd?: number; graduation?: { stage: string; progressBps: number }; address: Hex; name: string; symbol: string; imageUrl: string | null; priceUsd: number; price: string; marketCapUsd: number; volume24hUsd: number; change24hPct: number | null; holders?: number; quote: { native: boolean; usd: number } }
 export type Trade = { id: number; t: number; txHash: string; sender: string; isBuy: boolean; quoteAmount: string; tokenAmount: string; price: string; block?: number }
 export type Holder = { address: string; balance: string; pct: number; isCreator: boolean }
 export type Candle = { t: number; open: string; high: string; low: string; close: string }
-type Config = { chainId: number; rpc: string; api?: string; sizes?: string[]; manager?: Hex; launchHook?: Hex; relayer: string | null; contracts: Contracts | null }
+type Config = { chainId: number; rpc: string; api?: string; sizes?: string[]; manager?: Hex; launchHook?: Hex; relayer: string | null; contracts: Contracts | null; /** The vault before this one. */ old?: Contracts & { sizes: string[] }; venues?: Venues }
 export type Info = { relayer: Hex; fees: { trade: bigint; enter: bigint; ride: bigint }; nextFerry: number; waiting: Record<string, number>; cap: bigint; exposure: bigint; feeBps: bigint; minRiders: bigint; ferries: bigint; paused: boolean; flowRoom?: bigint }
 export type Ticket = { /** Which account boarded. Missing on older tickets, which were all the first. */ bag?: number; id: string; size: string; to: Hex; nullifiers: string[]; state: 'waiting' | 'left' | 'gone' }
 /** What a coin cost you, kept only on this device. cost and qty are in wei; realized is ETH made or lost on sells, and out is what the sold part had cost. */
@@ -92,12 +92,33 @@ class Store {
   subscribe = (f: () => void) => { this.subs.add(f); return () => this.subs.delete(f) }
   bump() { this.v++; this.subs.forEach(f => f()) }
 
+  /** Looking at the previous vault, to take money out of it. Lasts until the tab closes or the person goes back. */
+  old = (() => { try { return sessionStorage.getItem('sorien.old') === '1' } catch { return false } })()
+  visit(old: boolean) { try { if (old) sessionStorage.setItem('sorien.old', '1'); else sessionStorage.removeItem('sorien.old') } catch { /* private window */ } location.reload() }
+  /** Whether this vault can go through any pool. The first one knew a single kind. */
+  get open() { return !!this.cfg?.contracts && routed(this.cfg.contracts) }
+  /** A coin that can be watched here but not traded. */
+  closed(c: Coin) { return c.pair != null && !this.open }
+  /** ETH still sitting in the previous vault. Looked up once, after this vault has been read. */
+  left = 0n; leftCoins = false; private asked = false
+  private async lookBack() {
+    if (this.asked || !this.cfg.old || !this.seed) return; this.asked = true
+    try {
+      const was = new Chain(this.pub, this.cfg.old, this.cfg.chainId); await was.sync(); const seed = this.seed; let eth = 0n, coins = false
+      for (const { n } of this.bags) for (const v of [this.acct(n).main.view, this.acct(n).agent.view]) { await was.prepare(v); for (const x of was.notes(v)) if (same(x.token, ETH)) eth += x.amount; else coins = true }
+      if (this.seed === seed) { this.left = eth; this.leftCoins = coins; this.bump() }
+    } catch { this.asked = false }
+  }
+
   async start() {
     const early = (globalThis as { __early?: { cfg?: Promise<unknown> } }).__early
     this.cfg = (early?.cfg && await early.cfg.catch(() => null)) || await (await fetch('/config.json')).json(); if (this.cfg.sizes?.length) SIZES = this.cfg.sizes
+    if (this.old && this.cfg.old) { SIZES = this.cfg.old.sizes; this.cfg = { ...this.cfg, contracts: this.cfg.old, relayer: this.cfg.relayer && this.cfg.relayer + '/old', old: undefined } } else this.old = false
+    openAll(this.open)
     const chain = defineChain({ id: this.cfg.chainId, name: 'Robinhood Chain', nativeCurrency: { name: 'ETH', symbol: 'ETH', decimals: 18 }, rpcUrls: { default: { http: [this.cfg.rpc] } } })
     this.pub = createPublicClient({ chain, transport: http(this.cfg.rpc, { batch: true, retryCount: 4, retryDelay: 250, timeout: 15_000 }) }) as PublicClient
     if (this.cfg.contracts) this.chain = new Chain(this.pub, this.cfg.contracts, this.cfg.chainId)
+    if (this.chain && this.cfg.venues) this.chain.venues = this.cfg.venues
     this.loadBags(); this.bump(); void this.loadCoins(); void this.refresh()
     // The terminal opens on $SORI, unless a link named another coin.
     const first = this.linked; void (first ? this.byAddress([first]) : Promise.resolve([] as Coin[])).then(([c]) => { if (c && !this.coin) this.coin = c; return this.loadOurs() }).then(() => { this.coin ??= this.ours ?? this.coins[0] ?? null; this.settled = true; this.bump() })
@@ -122,7 +143,7 @@ class Store {
   /** Where market data comes from. Empty means this site's own relayer. */
   private get api() { return this.cfg.api ?? '' }
   sort: Sort = 'trending'; page = 1; pages = 1; more = false; private head = 0
-  private listOf(j: unknown) { return ((Array.isArray(j) ? j : (j as { tokens?: Coin[] }).tokens ?? Object.values(j as object).find(Array.isArray) ?? []) as Coin[]).filter(c => c.quote?.native && isAddress(c.address, { strict: false })).map(c => ({ ...c, ...this.factsBy.get(c.address.toLowerCase()) })) }
+  private listOf(j: unknown) { return ((Array.isArray(j) ? j : (j as { tokens?: Coin[] }).tokens ?? Object.values(j as object).find(Array.isArray) ?? []) as Coin[]).filter(c => c.quote?.native && isAddress(c.address, { strict: false })).map(c => { if (c.against && this.chain) this.chain.hints.set(c.address.toLowerCase(), c.against as Hex); return { ...c, ...this.factsBy.get(c.address.toLowerCase()) } }) }
   /** Every launchpad coin paired with ETH, a page at a time, in the order you picked. */
   async loadCoins(search?: string) {
     try {
@@ -313,7 +334,7 @@ class Store {
         const free = (v: View) => this.chain!.notes(v).filter(n => !held.size || !held.has(String(nullifierOf(n, v.nullKey))))
         this.purse = Object.fromEntries(bags.map(a => [a.n, { notes: free(a.main.view), pocket: free(a.agent.view) }]))
       }
-      this.synced = true; void this.keepHeld().catch(() => {}); for (const b of bags) if (!this.boxes[b.n]) void this.box(b.n).catch(() => {}); void this.findBags().catch(() => { this.looked = null })
+      this.synced = true; void this.lookBack(); void this.keepHeld().catch(() => {}); for (const b of bags) if (!this.boxes[b.n]) void this.box(b.n).catch(() => {}); void this.findBags().catch(() => { this.looked = null })
     // One dropped request is normal, on a phone most of all. It only says so when the chain has been out of reach for a while.
     } catch { if (++this.misses >= 4) this.syncError = 'Can’t reach Robinhood Chain right now. Your money is safe, and this keeps trying.' }
     this.bump(); await info
@@ -376,8 +397,9 @@ class Store {
     if (all) { if (sum <= fee) throw new Error('What is left is less than the network fee'); action = { ...action, amount: sum - fee } }
     const inputs = all ? top : pickNotes(notes, token, action.amount + (same(token, ETH) ? fee : 0n))
     if (!inputs) throw new Error('Not enough in your shielded balance, counting the network fee')
+    if (action.kind === 'swap' && this.open) action = { ...action, route: await this.chain!.route(same(token, ETH) ? action.tokenOut : token, same(token, ETH)) }
     say('Making it private')
-    const { proof, ext } = await prove({ chainId: this.cfg.chainId, vault: this.cfg.contracts!.vault, signer, tree: this.chain!.tree, token, inputs, action, relayer: this.info.relayer, relayFee: fee }, this.prover)
+    const { proof, ext } = await prove({ chainId: this.cfg.chainId, vault: this.cfg.contracts!.vault, signer, tree: this.chain!.tree, token, inputs, action, relayer: this.info.relayer, relayFee: fee, routed: this.open }, this.prover)
     say('Almost there')
     const r = await this.call(path, { proof, ext }); return { r, nullifiers: proof.nullifiers.map(String) }
   }
@@ -466,15 +488,15 @@ class Store {
 
   // ---------- deposits ----------
   /** A refund wallet of its own for every deposit, so no wallet you use appears next to it on chain. Two accounts never share one, or it would tie them together. */
-  refundKey(i: number, n = this.bag) { return privateKeyToAccount(keccak256(concat([this.seed!, toHex(n ? `sorien.refund.${n}.${i}` : `sorien.refund.${i}`)]))) }
+  refundKey(i: number, n = this.bag) { const at = this.chain?.domain; return privateKeyToAccount(keccak256(concat([this.seed!, toHex(at ? `sorien.refund.${at.toLowerCase()}.${n}.${i}` : n ? `sorien.refund.${n}.${i}` : `sorien.refund.${i}`)]))) }
   /** The next deposit address, worked out ahead of time so the page opens with it. Only kept once the vault's history has been read, so a used one is never shown. */
   private boxes: Record<number, Awaited<ReturnType<Store['findBox']>>> = {}
   readyBox() { return this.synced ? this.boxes[this.bag] ?? null : null }
   async box(n = this.bag) { const b = await this.findBox(n); this.boxes[n] = b; return b }
   private async findBox(n: number) {
     const v = this.acct(n).main.view; let i = disk.get<number | null>(own('box', n), null) ?? 0
-    const used = (i: number) => SIZES.some(s => { const amt = BigInt(Math.round(Number(s) * 1e6)) * 10n ** 12n, c = complete(partialOf(v.account, depositBlinding(v, i)), amt, ETH); return this.chain!.leaves.some(l => l.commitment === c) })
-    const at = (i: number) => this.pub.readContract({ address: this.cfg.contracts!.gate, abi: gateAbi, functionName: 'boxAddress', args: [depositPartial(v, i), this.refundKey(i, n).address] }), small = BigInt(Math.round(Number(SIZES[0]) * 1e6)) * 10n ** 12n
+    const used = (i: number) => SIZES.some(s => { const amt = BigInt(Math.round(Number(s) * 1e6)) * 10n ** 12n, c = complete(partialOf(v.account, depositBlinding(v, i, this.chain!.domain)), amt, ETH); return this.chain!.leaves.some(l => l.commitment === c) })
+    const at = (i: number) => this.pub.readContract({ address: this.cfg.contracts!.gate, abi: gateAbi, functionName: 'boxAddress', args: [depositPartial(v, i, this.chain!.domain), this.refundKey(i, n).address] }), small = BigInt(Math.round(Number(SIZES[0]) * 1e6)) * 10n ** 12n
     // An address that has been used is passed over, unless part of a payment is still sitting at it.
     while (used(i)) { const address = await at(i), balance = await this.pub.getBalance({ address }); if (balance >= small) return { i, address, refundTo: this.refundKey(i, n).address, balance, rest: true }; i++ }
     disk.set(own('box', n), i)
@@ -488,7 +510,7 @@ class Store {
     try {
       for (const size of sizes) {
         say(sizes.length > 1 ? `Bringing in ${in_ + 1} of ${sizes.length}` : 'Bringing it in')
-        await this.call('/enter', { partial: depositPartial(v, i), refundTo: this.refundKey(i, n).address, size, note: encryptNote({ amount: size, token: ETH, blinding: depositBlinding(v, i) }, v), tx }); in_++
+        await this.call('/enter', { partial: depositPartial(v, i, this.chain!.domain), refundTo: this.refundKey(i, n).address, size, note: encryptNote({ amount: size, token: ETH, blinding: depositBlinding(v, i, this.chain!.domain) }, v), tx }); in_++
       }
     } finally { delete this.boxes[n]; if (in_) for (let k = 0; k < 25; k++) { await this.refresh(); if (this.chain!.tree.size >= was + in_) break; await sleep(600) } }
   })
@@ -496,7 +518,7 @@ class Store {
     const n = this.bag, account = this.refundKey(i, n), wallet = createWalletClient({ account, chain: this.pub.chain!, transport: http(this.cfg.rpc) })
     if ((await this.pub.getBalance({ address: account.address })) === 0n) throw new Error(`Send 0.005 ETH for gas to ${account.address} first, then try again`)
     say('Taking it back')
-    await this.pub.waitForTransactionReceipt({ hash: await wallet.writeContract({ address: this.cfg.contracts!.gate, abi: gateAbi, functionName: 'refund', args: [depositPartial(this.acct(n).main.view, i), account.address] }) })
+    await this.pub.waitForTransactionReceipt({ hash: await wallet.writeContract({ address: this.cfg.contracts!.gate, abi: gateAbi, functionName: 'refund', args: [depositPartial(this.acct(n).main.view, i, this.chain!.domain), account.address] }) })
     const bal = await this.pub.getBalance({ address: account.address }), gas = await this.pub.estimateGas({ account, to, value: 1n }), price = await this.pub.getGasPrice()
     await this.pub.waitForTransactionReceipt({ hash: await wallet.sendTransaction({ to, value: bal - gas * price * 3n, gas: gas * 2n, gasPrice: price }) })
   })
@@ -535,6 +557,7 @@ class Store {
   dropQuiet = () => { if (this.myQuiet) this.setQuiet(null) }
   private quietBusy = false
   private async quietTick() {
+    if (this.old) return
     if (this.quietBusy || this.anyQuiet?.state !== 'on' && !this.anyQuiet?.flight) return
     this.quietBusy = true
     try {
@@ -611,6 +634,7 @@ class Store {
   dropExit = (id: number) => this.setExits((disk.get<Exit[] | null>('exits', null) ?? []).filter(p => p.id !== id))
   private exitBusy = false
   private async exitTick() {
+    if (this.old) return
     if (this.exitBusy || !this.anyExits.some(p => p.state === 'on' || p.flight)) return
     this.exitBusy = true
     // Quiet orders use the same lock, so across every open tab only one thing sells at a time.
@@ -659,7 +683,7 @@ class Store {
   private say(text: string, n: number) { this.logs[n] = [{ at: Date.now(), text }, ...this.logOf(n)].slice(0, 40); disk.set(own('log', n), this.logs[n]); this.bump() }
   /** ETH per whole coin, from a small live quote. */
   async price(coin: Hex) { const probe = 10n ** 16n; const out = await this.chain!.quote(coin, true, probe); return Number(probe) / Number(out) }
-  private async agent() { for (const { n } of this.bags) await this.agentStep(n) }
+  private async agent() { if (!this.old) for (const { n } of this.bags) await this.agentStep(n) }
   private async agentStep(n: number) {
     if (!this.seed) return
     const r = this.rulesOf(n); if (!r?.on || this.agentBusy || this.step || !this.chain || !this.synced) return

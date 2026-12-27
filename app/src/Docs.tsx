@@ -3,18 +3,18 @@ import { useEffect, useState } from 'react'
 import { Seal, Wordmark } from './brand'
 
 const SCAN = 'https://robinhoodchain.blockscout.com/address/'
-type Contracts = { vault: string; gate: string; adapter: string }
+type Contracts = { vault: string; gate: string; adapter: string; version?: number }
 
 /** Everything the landing page leaves out, in plain words. One page, one list of sections on the side. */
 const DOCS: [id: string, title: string, body: (c?: Contracts) => React.ReactNode][] = [
   ['what', 'What Sorien is', () => <>
     <p>Sorien is a private trading terminal on Robinhood Chain. You put ETH into a shared vault and trade coins from inside it. The chain sees the vault trading. It doesn't see which trades, deposits or withdrawals are yours.</p>
     <p>Every proof is made from hashes alone. There's no elliptic curve in them and no trusted setup.</p></>],
-  ['in', 'In: deposits', () => <>
+  ['in', 'In: deposits', c => <>
     <p>Each deposit gets its own address, worked out on your device and used once. ETH sent there can only become your private balance or go back to a refund wallet you choose.</p>
-    <p>Deposits come in fixed sizes: 0.005, 0.02 and 0.05 ETH. If everyone uses the same sizes, a deposit can't be matched to a withdrawal by its amount. You can type any amount in dollars or ETH. It's rounded to the nearest 0.005 ETH and goes in as a few of those pieces from one payment, each with its own small network fee.</p></>],
-  ['inside', 'Inside: trades', () => <>
-    <p>When you buy or sell, your browser makes a proof that you own enough to pay for the trade. A relayer sends it from its own wallet, and the vault swaps in the coin's own pool. No wallet of yours signs anything.</p>
+    <p>Deposits come in fixed sizes: {(c?.version ?? 1) >= 2 ? '0.005, 0.02, 0.05, 0.1, 0.2, 0.3, 0.4 and 0.5' : '0.005, 0.02 and 0.05'} ETH. If everyone uses the same sizes, a deposit can't be matched to a withdrawal by its amount. You can type any amount in dollars or ETH. It's rounded to the nearest 0.005 ETH and goes in as a few of those pieces from one payment, each with its own small network fee.</p></>],
+  ['inside', 'Inside: trades', c => <>
+    <p>When you buy or sell, your browser makes a proof that you own enough to pay for the trade. A relayer sends it from its own wallet, {(c?.version ?? 1) >= 2 ? <>and the vault trades through the pools your browser picked. That works for every Pons coin, whether it's paired with ETH, a stock or a dollar, or is still on its launch curve.</> : <>and the vault swaps in the coin's own pool.</>} No wallet of yours signs anything.</p>
     <p>Sorien trades launchpad coins paired with ETH. Coins that only live in other pools aren't supported yet.</p></>],
   ['out', 'Out: withdrawals', () => <>
     <p>Withdrawals of the same size leave together on the ferry. On chain it's one transaction with several identical riders. A ferry leaves once three people are aboard.</p>
@@ -33,9 +33,9 @@ const DOCS: [id: string, title: string, body: (c?: Contracts) => React.ReactNode
     <p>Most crypto privacy runs on BN254, a curve the Ethereum Foundation now calls insecure. Sorien's proofs don't use it. They're hash-based, about 87 KB each, and your device makes one in a few seconds.</p>
     <p>Notes you send to someone else are locked with both X25519 and ML-KEM, NIST's post-quantum standard. Both have to be broken to read one.</p>
     <p>The wallets on Robinhood Chain still sign with ECDSA, like every EVM chain. That part is the chain's to upgrade. The vault's owner key and the deposit refund keys are ECDSA today too.</p></>],
-  ['safety', 'Is it safe?', () => <>
+  ['safety', 'Is it safe?', c => <>
     <p>We wrote the proof system ourselves and nobody outside has audited it yet. A bug in it could empty the vault.</p>
-    <p>So the vault is capped at 20 ETH, a limit fixed when it was deployed that nobody can raise. Only a quarter of the vault, or 0.25 ETH if that's more, can leave in any hour. Only put in what you can afford to lose.</p></>],
+    <p>So the vault is capped at 20 ETH, a limit fixed when it was deployed that nobody can raise. Only a quarter of the vault, or {(c?.version ?? 1) >= 2 ? '1.5' : '0.25'} ETH if that's more, can leave in any hour. Only put in what you can afford to lose.</p></>],
   ['account', 'Your account', () => <>
     <p>Your account is a passkey. There's no email, no seed phrase and no wallet to connect. If the passkey syncs through iCloud Keychain or Google Password Manager, any of your devices opens the account.</p>
     <p>If the passkey itself is gone, so is the balance. Nobody can reset it, because nobody else ever has it.</p></>],
@@ -55,8 +55,8 @@ const DOCS: [id: string, title: string, body: (c?: Contracts) => React.ReactNode
     <p>The agent is locked while we rebuild it. This is how it works when it's on.</p>
     <p>You can move some ETH into a pocket and let an auto-trader work it. Its key can buy and sell. The proof itself stops it from withdrawing or sending your money anywhere.</p>
     <p>It isn't an AI yet. Today it follows rules you set, like buying a dip, and it runs while the tab is open.</p></>],
-  ['owner', 'What we can and can\'t do', () => <>
-    <p>The owner can pause new deposits and trades, change the vault limit up to the fixed cap, set a fee of at most 1%, and set how many riders a ferry needs.</p>
+  ['owner', 'What we can and can\'t do', c => <>
+    <p>The owner can pause new deposits and trades, change the vault limit up to the fixed cap, set a fee of at most 1%, and set how many riders a ferry needs.{(c?.version ?? 1) >= 2 && ' The limit counts the ETH in the vault and what was paid for the coins in it. The owner can stop counting a coin that has become worthless, so nobody can block deposits by filling the vault with junk. That moves no money.'}</p>
     <p>The owner can't move funds, touch a balance or stop a withdrawal.</p>
     <p>If Sorien disappears, the vault keeps running on Robinhood Chain. The code is open, so anyone can run the site and its relayer, and your passkey still opens your balance.</p></>],
   ['contracts', 'Contracts', c => <>

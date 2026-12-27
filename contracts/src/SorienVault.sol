@@ -12,8 +12,8 @@ interface IVerifier {
 }
 
 interface IAdapter {
-    function buy(address token, uint256 minOut, uint256 deadline) external payable;
-    function sell(address token, uint256 amount, uint256 minOut, uint256 deadline) external;
+    function buy(address token, uint256 minOut, uint256 deadline, bytes calldata route) external payable;
+    function sell(address token, uint256 amount, uint256 minOut, uint256 deadline, bytes calldata route) external;
 }
 
 /// @title SorienVault
@@ -59,6 +59,7 @@ contract SorienVault is Ownable2Step, ReentrancyGuard {
         bytes note0;
         bytes note1;
         bytes legNote;
+        bytes route; // trades only: the pools to go through, picked by the trader and signed with the rest
     }
 
     IVerifier public immutable verifier;
@@ -106,6 +107,7 @@ contract SorienVault is Ownable2Step, ReentrancyGuard {
     event NewNullifier(uint256 indexed nullifier);
     event Trade(address indexed tokenIn, address indexed tokenOut, uint256 amountIn, uint256 amountOut);
     event Ferry(uint256 indexed number, uint256 size, uint256 riders);
+    event WroteOff(address indexed token, uint256 cost);
     event Config(uint256 cap, bool paused, uint256 feeBps, address feeTo, uint256 minRiders);
 
     error OnlyGate();
@@ -244,7 +246,7 @@ contract SorienVault is Ownable2Step, ReentrancyGuard {
             if ((e.token == ETH) == (e.tokenOut == ETH)) revert BadExtData(); // exactly one side is ETH
             if (e.legPartial >= FIELD) revert BadField();
         } else {
-            if (e.legPartial != 0 || (e.amount == 0) != (e.recipient == address(0))) revert BadExtData();
+            if (e.route.length != 0 || e.legPartial != 0 || (e.amount == 0) != (e.recipient == address(0))) revert BadExtData();
         }
 
         uint256 h = uint256(keccak256(abi.encode(block.chainid, address(this), e))) % FIELD;
@@ -279,7 +281,7 @@ contract SorienVault is Ownable2Step, ReentrancyGuard {
             _flowOut(e.amount);
             fee = (e.amount * bps) / 10_000;
             uint256 before = IERC20(e.tokenOut).balanceOf(address(this));
-            adapter.buy{value: e.amount - fee}(e.tokenOut, e.minOut, e.deadline);
+            adapter.buy{value: e.amount - fee}(e.tokenOut, e.minOut, e.deadline, e.route);
             got = IERC20(e.tokenOut).balanceOf(address(this)) - before;
             invested[e.tokenOut] += e.amount;
             totalInvested += e.amount;
@@ -287,7 +289,7 @@ contract SorienVault is Ownable2Step, ReentrancyGuard {
             _divest(e.token, e.amount);
             IERC20(e.token).forceApprove(address(adapter), e.amount);
             uint256 before = address(this).balance;
-            adapter.sell(e.token, e.amount, 0, e.deadline);
+            adapter.sell(e.token, e.amount, 0, e.deadline, e.route);
             uint256 gross = address(this).balance - before;
             fee = (gross * bps) / 10_000;
             if (gross < fee + e.relayFee) revert TooLittle(gross, fee + e.relayFee);
@@ -387,6 +389,16 @@ contract SorienVault is Ownable2Step, ReentrancyGuard {
     function setGate(address gate_) external onlyOwner {
         if (gate != address(0) || gate_ == address(0)) revert BadExtData();
         gate = gate_;
+    }
+
+    /// @notice Stops counting what was paid for a coin toward the cap. Anyone can buy a worthless coin of their own
+    ///         making, and without this they could fill the cap with it and shut everyone else out. It moves no
+    ///         money, and the ETH in the vault can still never pass HARD_CAP through a deposit.
+    function writeOff(address token) external onlyOwner {
+        uint256 cost = invested[token];
+        invested[token] = 0;
+        totalInvested -= cost;
+        emit WroteOff(token, cost);
     }
 
     function configure(uint256 cap_, bool paused_, uint256 feeBps_, address feeTo_, uint256 minRiders_) external onlyOwner {

@@ -8,7 +8,7 @@ The post-quantum private trading terminal on Robinhood Chain. ETH goes into a sh
 
 ## How it works
 
-1. **In.** Each deposit uses a one-time address. ETH sent there can only become your private balance or go back to your refund wallet. Deposits come in fixed sizes: 0.005, 0.02 and 0.05 ETH.
+1. **In.** Each deposit uses a one-time address. ETH sent there can only become your private balance or go back to your refund wallet. Deposits come in a few fixed sizes.
 2. **Trade.** The vault swaps in the coin's own launchpad pool on Uniswap v4. The chain shows the vault trading, not who asked. The relayer sends the transaction and takes its gas from the trade.
 3. **Agent.** A pocket has two keys. The agent key can trade. The proof itself refuses to withdraw or send with it.
 4. **Out.** The ferry sends equal withdrawals together, once enough people are on board. You can also leave alone, at once.

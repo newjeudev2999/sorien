@@ -25,8 +25,11 @@ export const poolIdOf = (token: string, hook: string) => keccak256(encodeAbiPara
 const PONS = ['pons-v3', 'pons-v2-dex', 'pons-v2', 'pons-dot-family']
 type OwnCandles = (token: string, interval: string) => Promise<[number, number, number, number, number, number][] | null>
 
+let every = false
+/** The vault can now trade through any Pons pool, so no coin is only for watching. */
+export const openAll = (yes = true) => { every = yes }
 /** Coins you can trade here come before the ones you can only watch. */
-export const usable = (x: { pair?: string }, y: { pair?: string }) => Number(x.pair != null) - Number(y.pair != null)
+export const usable = (x: { pair?: string }, y: { pair?: string }) => every ? 0 : Number(x.pair != null) - Number(y.pair != null)
 /** Money traded in the last six hours first. Coins nobody touched since follow, by their day. */
 export const hottest = (x: { pair?: string; volume6hUsd?: number; volume24hUsd: number }, y: { pair?: string; volume6hUsd?: number; volume24hUsd: number }) => usable(x, y) || (y.volume6hUsd ?? 0) - (x.volume6hUsd ?? 0) || y.volume24hUsd - x.volume24hUsd
 export function createMarket(cfg: MarketCfg, fetcher: typeof fetch = fetch, own?: OwnCandles) {
@@ -63,7 +66,7 @@ export function createMarket(cfg: MarketCfg, fetcher: typeof fetch = fetch, own?
       priceUsd: n(a.base_token_price_usd), price: String((ours ? a.base_token_price_quote_token : null) ?? a.base_token_price_native_currency ?? '0'), marketCapUsd: n(a.market_cap_usd) || n(a.fdv_usd),
       volume24hUsd: n(a.volume_usd?.h24), volume1hUsd: n(a.volume_usd?.h1), volume6hUsd: n(a.volume_usd?.h6), change24hPct: a.price_change_percentage?.h24 == null ? null : n(a.price_change_percentage.h24),
       traders1h: n(tx.h1?.unique_traders ?? n(tx.h1?.buyers) + n(tx.h1?.sellers)), swaps: n(tx.h24?.buys) + n(tx.h24?.sells), launchedAt: Date.parse(a.pool_created_at) || undefined,
-      liquidityUsd: n(a.reserve_in_usd), quote: { native: true, usd }, ...(ours ? {} : { pair: pair === 'WETH' ? 'ETH' : pair, pool: String(a.address).toLowerCase() }),
+      liquidityUsd: n(a.reserve_in_usd), quote: { native: true, usd }, ...(ours ? {} : { pair: pair === 'WETH' ? 'ETH' : pair, against: String(tokens.get(p.relationships?.quote_token?.data?.id)?.address ?? '').toLowerCase(), pool: String(a.address).toLowerCase() }),
       // The market cap view needs the supply at once. It is worked out from the fully diluted value here, and the exact figure replaces it later.
       supply: n(a.fdv_usd) > 0 && n(a.base_token_price_usd) > 0 ? wei(Math.round(n(a.fdv_usd) / n(a.base_token_price_usd))) : undefined,
     }

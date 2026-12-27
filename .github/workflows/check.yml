@@ -19,6 +19,7 @@ jobs:
         env:
           FORK_RPC: ${{ github.event_name == 'workflow_dispatch' && 'https://rpc.mainnet.chain.robinhood.com' || '' }}
           COIN: ${{ inputs.coin }}
+      - run: node scripts/rehearsal.mjs --check
       - run: node_modules/.bin/tsx e2e/run.ts
       - run: npm run build
         working-directory: app

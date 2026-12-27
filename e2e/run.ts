@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict'
 import { formatEther as fe, parseEther as pe, type Hex } from 'viem'
 import { privateKeyToAccount, generatePrivateKey } from 'viem/accounts'
-import { Chain, balances, gateAbi, vaultAbi } from '../app/src/zk/chain'
+import { Chain, balances, encodeRoute, gateAbi, vaultAbi } from '../app/src/zk/chain'
 import { ETH, deriveAccount, depositBlinding, depositPartial, encryptNote, parseAddress, toAddress, type Signer } from '../app/src/zk/core'
 import { readFileSync } from 'node:fs'
 import { pickNotes, prove, type Action, type Prover } from '../app/src/zk/prove'
@@ -16,19 +16,20 @@ async function main() {
   art = await loadProver(readFileSync(Z + 'sorien.wasm'))
   const bad = privateKeyToAccount(generatePrivateKey())
   const s = await stack(8599, 8787, { blocked: new Set([bad.address.toLowerCase()]) })
-  const chain = new Chain(s.pub as never, s.c, 31337)
+  const chain = new Chain(s.pub as never, s.c, 31337); chain.venues = s.venues
   const call = async (path: string, b?: unknown) => { const r = await fetch(s.url + path, b ? { method: 'POST', body: json(b) } : undefined); const j = unjson(await r.text()); if (!r.ok) throw new Error(j.error); return j }
   const info = () => call('/info')
   const user = () => deriveAccount(generatePrivateKey())
   const refund = privateKeyToAccount(generatePrivateKey()).address
-  const box = (u: ReturnType<typeof user>, i: number) => s.pub.readContract({ address: s.c.gate, abi: gateAbi, functionName: 'boxAddress', args: [depositPartial(u.view, i), refund] })
+  const box = (u: ReturnType<typeof user>, i: number) => s.pub.readContract({ address: s.c.gate, abi: gateAbi, functionName: 'boxAddress', args: [depositPartial(u.view, i, s.c.vault), refund] })
   async function deposit(u: ReturnType<typeof user>, i: number, size: string) {
     const f = (await info()).fees.enter as bigint
     const hash = await s.w[1].sendTransaction({ to: await box(u, i), value: pe(size) + f * 2n }); await s.pub.waitForTransactionReceipt({ hash })
-    return call('/enter', { partial: depositPartial(u.view, i), refundTo: refund, size: pe(size), note: encryptNote({ amount: pe(size), token: ETH, blinding: depositBlinding(u.view, i) }, u.view), tx: hash })
+    return call('/enter', { partial: depositPartial(u.view, i, s.c.vault), refundTo: refund, size: pe(size), note: encryptNote({ amount: pe(size), token: ETH, blinding: depositBlinding(u.view, i, s.c.vault) }, u.view), tx: hash })
   }
   async function act(signer: Signer, token: Hex, action: Action, o: { fee?: bigint; tamper?: any; path?: string; force?: boolean } = {}) {
     await chain.sync()
+    if (action.kind === 'swap' && !action.route) action = { ...action, route: await chain.route(token === ETH ? action.tokenOut : token, token === ETH) }
     const i = await info(), relayFee = o.fee ?? (o.path === '/board' ? i.fees.ride : i.fees.trade)
     const need = action.amount + (token === ETH ? relayFee : 0n)
     const inputs = pickNotes(chain.notes(signer.view), token, need); if (!inputs) throw new Error('Not enough balance')
@@ -49,7 +50,7 @@ async function main() {
   const { createWalletClient, http } = await import('viem'); const { foundry } = await import('viem/chains')
   const bw = createWalletClient({ chain: foundry, transport: http(s.rpc), account: bad }); const b1 = user()
   const bh = await bw.sendTransaction({ to: await box(b1, 0), value: pe('1.1') }); await s.pub.waitForTransactionReceipt({ hash: bh })
-  await reverts(() => call('/enter', { partial: depositPartial(b1.view, 0), refundTo: refund, size: pe('1'), note: '0x', tx: bh }), /cannot accept/, 'a blocked wallet is refused')
+  await reverts(() => call('/enter', { partial: depositPartial(b1.view, 0, s.c.vault), refundTo: refund, size: pe('1'), note: '0x', tx: bh }), /cannot accept/, 'a blocked wallet is refused')
 
   console.log('\nPrivate trading')
   let x = await act(a.owner, ETH, buy(CAT, '0.5')); const q = await chain.quote(CAT, true, (pe('0.5') * 9950n) / 10000n)
@@ -60,6 +61,15 @@ async function main() {
   await reverts(() => x.go(), /Spent/, 'the same trade cannot be sent twice')
   x = await act(a.owner, CAT, { kind: 'swap', amount: cats / 2n, tokenOut: ETH, minOut: 1n, deadline: dl(), maxFeeBps: 50n }); await x.go(); assert.equal(await bal(a, CAT), cats - cats / 2n); ok('sold half, ETH came back to the private balance')
   x = await act(a.owner, ETH, buy(CAT, '0.1')); x.t.ext.minOut = 0n; await reverts(() => x.go(), /InvalidProof/, 'the relayer cannot change a trade')
+
+  x = await act(a.owner, ETH, buy(CAT, '0.1')); x.t.ext.route = encodeRoute([{ venue: 1, to: CAT, fee: 500, tickSpacing: 0, hooks: ETH }]); await reverts(() => x.go(), /InvalidProof/, 'the relayer cannot change the route')
+
+  console.log('\nEvery kind of pool')
+  for (const [name, coin] of [['a dollar in a v3 pool', s.others.usd], ['a coin on its launch curve', s.others.egg], ['a coin paired with dollars', s.others.pair]] as const) {
+    const said = await chain.quote(coin, true, (pe('0.1') * 9950n) / 10000n); x = await act(a.owner, ETH, buy(coin, '0.1')); await x.go(); const got = await bal(a, coin); assert.equal(got, said)
+    const back = await chain.quote(coin, false, got), had = await bal(a, ETH), i = await info(); x = await act(a.owner, coin, { kind: 'swap', amount: got, tokenOut: ETH, minOut: 1n, deadline: dl(), maxFeeBps: 50n }); await x.go()
+    assert.equal(await bal(a, coin), 0n); assert.equal(await bal(a, ETH) - had, back - (back * 50n) / 10000n - i.fees.trade); ok(`${name}: bought and sold at exactly the quoted price`)
+  }
 
   console.log('\nAgent pocket')
   const seed = generatePrivateKey(), pocket = deriveAccount(seed, 1)

@@ -40,14 +40,14 @@ const Chg = ({ v }: { v: number | null }) => (v == null ? <span className="chg">
 
 const SORTS: [Sort, string][] = [['trending', 'Hot'], ['volume', 'Vol'], ['new', 'New'], ['gainers', 'Gainers'], ['losers', 'Losers'], ['mcap', 'Cap']]
 /** Marks the one real $SORI, and anything pretending to be it. */
-const Badge = ({ c }: { c: Coin }) => isFake(c) ? <mark className="tagged fake" title={FAKE}>Not us</mark> : c.pair != null ? <mark className="tagged view" title="You can watch this coin here, but not trade it yet">{c.pair && c.pair !== 'ETH' ? `${c.pair} pair` : 'Older pool'}</mark> : null
+const Badge = ({ c }: { c: Coin }) => isFake(c) ? <mark className="tagged fake" title={FAKE}>Not us</mark> : store.closed(c) ? <mark className="tagged view" title="You can watch this coin here, but not trade it yet">{c.pair && c.pair !== 'ETH' ? `${c.pair} pair` : 'Older pool'}</mark> : null
 type RowProps = { by: Sort; c: Coin; on: boolean; wide: boolean; share: number; quick: string; off: boolean; busy: boolean; open: () => void; buy: () => void }
 /** One coin in the list. It is drawn again only when something it shows has changed, which most updates do not do. */
 const vol = (n: number) => (n >= 1 && n < 1000 ? `$${Math.round(n)}` : n > 0 && n < 1 ? '<$1' : usd(n))
 const Row = memo(function Row({ c, on, wide, by, share, quick, off, busy, open, buy }: RowProps) {
   return <li><button className={on ? 'row on' : 'row'} onClick={open}>
     <Pic c={c} /><span className="sym"><b>{c.symbol}<Badge c={c} /></b><small>{c.name}{wide && c.launchedAt ? ` · ${age(c.launchedAt)}` : ''}</small></span>{wide ? <><span className="wc">{price(c.priceUsd)}</span><span className="wc"><b>{usd(c.marketCapUsd)}</b></span><span className="wc wv">{usd(c.volume24hUsd)}<i><i style={{ width: `${Math.max(3, Math.min(100, share * 100))}%` }} /></i></span><span className="wc dim">{c.volume6hUsd != null ? vol(c.volume6hUsd) : ''}</span><span className="wc dim">{c.liquidityUsd ? usd(c.liquidityUsd) : ''}</span><span className="wc"><Chg v={c.change24hPct} /></span></> : <span className="r"><b>{by === 'trending' ? <>{vol(c.volume6hUsd ?? 0)}<i>6h</i></> : by === 'volume' ? <>{vol(c.volume24hUsd)}<i>24h</i></> : by === 'new' ? age(c.launchedAt) : usd(c.marketCapUsd)}</b><Chg v={c.change24hPct} /></span>}</button>
-    {quick !== '' && !isFake(c) && c.pair == null && <button className="qb" disabled={off} aria-label={`Quick buy ${c.symbol} with ${quick} ETH`} onClick={buy}>{busy ? '…' : <><Bolt />{wide ? `Buy ${quick}` : quick}</>}</button>}</li>
+    {quick !== '' && !isFake(c) && !store.closed(c) && <button className="qb" disabled={off} aria-label={`Quick buy ${c.symbol} with ${quick} ETH`} onClick={buy}>{busy ? '…' : <><Bolt />{wide ? `Buy ${quick}` : quick}</>}</button>}</li>
 }, (a, b) => a.c === b.c && a.on === b.on && a.wide === b.wide && a.by === b.by && a.quick === b.quick && a.off === b.off && a.busy === b.busy && Math.abs(a.share - b.share) < .005)
 
 function Coins({ pick, wide, widen }: { pick: () => void; wide: boolean; widen: (w: boolean) => void }) {
@@ -60,7 +60,7 @@ function Coins({ pick, wide, widen }: { pick: () => void; wide: boolean; widen: 
   // Three cards above the full list: ours, pinned, then the hottest coin and the biggest gainer.
   const [spots, setSpots] = useState<[string, Coin, string][]>([])
   useEffect(() => { if (!wide) return; let live = true
-    const f = async () => { try { const hot = (await store.list('trending', 60)).filter(c => !isOurs(c) && !isFake(c) && c.pair == null); if (!live || !hot.length) return
+    const f = async () => { try { const hot = (await store.list('trending', 60)).filter(c => !isOurs(c) && !isFake(c) && !store.closed(c)); if (!live || !hot.length) return
       const a = hot[0], b = hot.filter(c => c !== a && c.change24hPct != null).sort((x, y) => (y.change24hPct ?? 0) - (x.change24hPct ?? 0))[0], traded = (c: Coin) => c.volume6hUsd ? `${vol(c.volume6hUsd)} in 6 hours` : `${vol(c.volume24hUsd)} traded today`
       setSpots([['Hottest right now', a, traded(a)], ...(b ? [['Biggest gainer', b, traded(b)] as [string, Coin, string]] : [])]) } catch { /* the list below still works */ } }
     void f(); const t = setInterval(() => { if (!document.hidden) void f() }, 60_000); return () => { live = false; clearInterval(t) } }, [wide])
@@ -506,7 +506,7 @@ function Trade({ coin }: { coin: Coin }) {
   const act = (label: string, f: () => Promise<Moved>, side: boolean) => { const entry = s.entry(coin.address); setDoing(label); return a.go(() => f().then(m => { setV(''); setWin({ buy: side, coin, ...m, pct: !side && entry && m.paid > 0n ? (Number(m.got) / (Number(m.paid) * entry) - 1) * 100 : null }) }), '').finally(() => setDoing('')) }
   const oneTap = (x: string) => act(x, () => store.quick(coin, toWei(x)), true)
   const Eth = <span className="tok"><i className="e"><EthMark /></i>ETH</span>, Tok = <span className="tok"><Pic c={coin} /><u>{coin.symbol}</u></span>
-  if (coin.pair != null && !win) return <div className="trade swap card watch"><Pic c={coin} /><h2>Watch only, for now</h2><p>{coin.pair && coin.pair !== 'ETH' ? <>{coin.symbol} trades against {coin.pair}. Sorien trades coins paired with ETH today.</> : <>{coin.symbol} is in an older Pons pool. Sorien trades the current ones today.</>}</p><p className="note">Its price, chart and trades are live here.</p><a className="go" href={`https://ponsfamily.com/launchpad/${coin.address}`} target="_blank" rel="noreferrer">Open on Pons</a></div>
+  if (store.closed(coin) && !win) return <div className="trade swap card watch"><Pic c={coin} /><h2>Watch only, for now</h2><p>{coin.pair && coin.pair !== 'ETH' ? <>{coin.symbol} trades against {coin.pair}. Sorien trades coins paired with ETH today.</> : <>{coin.symbol} is in an older Pons pool. Sorien trades the current ones today.</>}</p><p className="note">Its price, chart and trades are live here.</p><a className="go" href={`https://ponsfamily.com/launchpad/${coin.address}`} target="_blank" rel="noreferrer">Open on Pons</a></div>
   if (win) return <div className="trade swap card won"><Landed win={win} close={() => setWin(null)} plan={() => { if (!same(win.coin.address, coin.address)) { store.coin = win.coin; store.bump() } setWin(null); setBuy(false); setTimeout(() => setMode('plan'), 0) }} /></div>
   return <div className={buy ? 'trade swap card' : 'trade swap card selling'}>
     {s.bags.length > 1 && <div className="from" role="group" aria-label="Trade from">{s.bags.map(b => <button key={b.n} aria-pressed={b.n === s.bag} onClick={() => store.useBag(b.n)}><i data-n={b.n % 5} aria-hidden="true" />{b.name}</button>)}</div>}
@@ -654,7 +654,7 @@ const EthMark = () => <svg viewBox="0 0 24 24" aria-hidden="true"><path fill="cu
 /** The fixed amounts, as coins that grow with what they are worth. */
 function Coins3({ sizes, at, pick }: { sizes: string[]; at: string; pick: (x: string) => void }) {
   const s = useStore(), k = s.coins.find(c => c.quote?.usd)?.quote.usd ?? 0
-  return <div className="discs" role="group" aria-label="Amount">{sizes.map((x, i) => <button key={x} aria-pressed={x === at} onClick={() => pick(x)}><i style={{ '--d': `${2.5 + i * .75}rem` } as React.CSSProperties} aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 2 5.500 12.300 12 16.100l6.500-3.800zM5.500 13.800 12 22l6.500-8.200L12 17.600z" /></svg></i><b>{x}</b><small>{x === 'All' ? 'everything' : k ? fiat(Number(x) * k) : 'ETH'}</small></button>)}</div>
+  return <div className={sizes.length > 5 ? 'discs many' : 'discs'} role="group" aria-label="Amount">{sizes.map((x, i) => <button key={x} aria-pressed={x === at} onClick={() => pick(x)}><i style={{ '--d': `${2.5 + i * (sizes.length > 5 ? .22 : .75)}rem` } as React.CSSProperties} aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 2 5.500 12.300 12 16.100l6.500-3.800zM5.500 13.800 12 22l6.500-8.200L12 17.600z" /></svg></i><b>{x}</b><small>{x === 'All' ? 'everything' : k ? fiat(Number(x) * k) : 'ETH'}</small></button>)}</div>
 }
 /** The address as a picture a phone can scan: round dots, with our mark in the middle. */
 function Qr({ text }: { text: string }) {
@@ -688,7 +688,7 @@ function Deposit() {
     <label className="howmuch"><span>{unit === 'usd' && <small>$</small>}<input inputMode="decimal" value={v} placeholder="0" aria-label={unit === 'usd' ? 'Dollars to deposit' : 'ETH to deposit'} style={{ width: `${Math.max(1, v.length) * .61 + .12}em` }} onChange={e => type(e.target.value.replace(/[^\d.,]/g, '').slice(0, 9))} /></span>
       <em>{w === 0n ? 'Type how much' : off ? '' : unit === 'usd' ? `${size} ETH` : k ? fiat(usdOf(w)) : `${size} ETH`}</em></label>
     {off && w > 0n && !many && <div className="nearest"><p>The vault takes steps of {SIZES[0]} ETH. Closest to yours:</p><div role="group" aria-label="Closest amounts">{(low > 0n ? [low, low + unitWei] : [unitWei]).map(x => <button key={String(x)} aria-pressed={x === w} onClick={() => setW(x)}><b>{k ? fiat(usdOf(x)) : `${formatEther(x)} ETH`}</b>{k > 0 && <small>{formatEther(x)} ETH</small>}</button>)}</div></div>}
-    {w > 0n && !many && <div className="pieces"><div aria-hidden="true">{parts.map((x, i) => <i key={i} style={{ '--d': `${2.3 + Math.max(0, SIZES.indexOf(x)) * .85}rem`, zIndex: 20 - i } as React.CSSProperties}><EthMark /></i>)}</div>
+    {w > 0n && !many && <div className="pieces"><div aria-hidden="true">{parts.map((x, i) => <i key={i} style={{ '--d': `${2.3 + Math.max(0, SIZES.indexOf(x)) * (SIZES.length > 4 ? .3 : .85)}rem`, zIndex: 20 - i } as React.CSSProperties}><EthMark /></i>)}</div>
       <p>{parts.length > 1 ? `Goes in as ${listOf(parts)}, the same pieces everyone uses.` : 'One of the sizes everyone uses, so it blends in.'}</p></div>}
     {many ? <p className="note bad">That’s a lot for one go. The most is {formatEther(toWei(SIZES[SIZES.length - 1]) * BigInt(MOST))} ETH at a time.</p> : w === 0n && got === 0n ? null : s.info && room < w ? <p className="note bad">The vault has room for {amt(room > 0n ? room : 0n)} ETH right now. It opens up as people withdraw.</p> : <>
       <div className={box ? 'pass' : 'pass wait'}><div className="pass-top"><small>Send exactly</small><Tap text={exact} className="exact"><b>{exact}</b> ETH{k > 0 && <u>{fiat(Number(exact) * k)} with the network fee</u>}</Tap></div>
@@ -863,7 +863,9 @@ function Terminal() {
       {s.seed && <button className="streamer" aria-pressed={stream} aria-label="Hide everything I own" title={stream ? 'Show what I own (H)' : 'Hide everything I own (H)'} onClick={() => setStream(!stream)}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2.500 12S6 5.500 12 5.500 21.500 12 21.500 12 18 18.500 12 18.500 2.500 12 2.500 12Z" /><circle cx="12" cy="12" r="2.800" />{stream && <path d="M4 4l16 16" />}</svg></button>}
       <div className="modes" role="group" aria-label="Appearance">{MODES.map(m => <button key={m} aria-pressed={mode === m} aria-label={`${m[0].toUpperCase()}${m.slice(1)} mode`} title={`${m[0].toUpperCase()}${m.slice(1)}`} onClick={() => theme.set(m)}><svg viewBox="0 0 24 24" aria-hidden="true">{ICON[m]}</svg></button>)}</div>
     </header>
-    {s.syncError && <p className="note bad banner">{s.syncError}</p>}{toast}
+    {s.syncError && <p className="note bad banner">{s.syncError}</p>}
+    {s.old ? <div className="oldv"><p><b>This is the previous vault.</b> Sell what you hold, withdraw, then come back.</p><button onClick={() => s.visit(false)}>Back to the new vault</button></div>
+      : (s.left > 0n || s.leftCoins) && <div className="oldv"><p><b>You still have {s.left > 0n ? `${num(Number(formatEther(s.left)))} ETH` : 'coins'}{s.left > 0n && s.leftCoins ? ' and some coins' : ''} in the previous vault.</b> Sorien moved to a new one that trades every Pons coin.</p><button onClick={() => s.visit(true)}>Take it out</button></div>}{toast}
     <main ref={mainRef} className={view === 'pulse' ? 'pulsing' : `${list ? 'listing' : ''}${wide ? ' wide' : ''}${t === 'Trade' ? '' : ' panel'}`}>
       {view === 'pulse' ? <Pulse pick={x => { store.coin = x; store.bump(); setT('Trade') }} open={() => { setView('terminal'); setList(false); setT('Trade'); widen(false) }} /> : <>
       <Coins wide={wide} widen={widen} pick={() => { setList(false); setT('Trade'); if (wide) widen(false) }} />
