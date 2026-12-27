@@ -14,7 +14,7 @@ const ok = (s: string) => console.log('  ok  ' + s), near = (a: number, b: numbe
 async function main() {
   const run = await loadProver(readFileSync(new URL('../app/public/zk/', import.meta.url).pathname + 'sorien.wasm'))
   let skew = 0; const now = () => Date.now() + skew, cfg: ContestCfg = { start: null, end: null, token: '0x' as Hex, tradeBoost: 1.5, heldBoost: 1.7, holdHours: 6, holdMin: '1000', everyMs: 0, prizes: [{ from: 1, to: 1, usd: 500 }, { from: 2, to: 2, usd: 300 }] }
-  const s = await stack(8599, 8787, { contest: cfg, now }), [CAT, , BLOB] = s.coins; cfg.token = CAT
+  const s = await stack(8599, 8787, { contest: cfg, now, prizeKey: 'a-long-enough-test-key' }), [CAT, , BLOB] = s.coins; cfg.token = CAT
   // The scorer read its rules when it started, so the coin is set on the same object and picked up below.
   const chain = new Chain(s.pub as never, s.c, 31337); chain.venues = s.venues
   const call = async (p: string, b?: unknown) => { const r = await fetch(s.url + p, b ? { method: 'POST', body: json(b) } : undefined), j = unjson(await r.text()); if (!r.ok) throw new Error(j.error); return j }
@@ -60,6 +60,13 @@ async function main() {
   was = m.volume; const out = await a.trade(CAT, false, held.amount); m = await a.claim(); near(m.volume - was, 1.7 * eth(out), 'selling the held piece still gets 1.7 times'); assert.equal(m.heldSince, null); ok('and that ends the hold')
   was = m.volume; await a.trade(CAT, true, pe('0.05')); m = await a.claim(); near(m.volume - was, .075, 'back to 1.5 times after selling')
 
+  console.log('\nGoing round in circles')
+  cfg.flipMinutes = 10; m = await a.claim(); assert(m.volume <= was + .075 + 1e-9); was = m.volume; const plain0 = m.plain
+  const c1 = await a.trade(BLOB, true, pe('0.1')); await a.trade(BLOB, false, c1); m = await a.claim(); near(m.volume, was, 'in and straight back out adds nothing')
+  const c2 = await a.trade(BLOB, true, pe('0.1')); await a.trade(BLOB, false, c2 / 2n); m = await a.claim(); near(m.volume, was + .05, 'selling half back leaves the other half counted')
+  await pass(.2); const o2 = await a.trade(BLOB, false, c2 / 4n); m = await a.claim(); near(m.volume, was + .05 + eth(o2), 'after ten minutes a sell counts again'); assert(m.plain > plain0)
+  delete cfg.flipMinutes
+
   console.log('\nCheating')
   await refuse(async () => b.claim({ claims: await a.claims() }), /one trade first/, 'someone else’s trades cannot be claimed')
   await refuse(async () => call('/contest/claim', { ...a.card, key: b.card.key, claims: await a.claims() }), /already entered/, 'an entry cannot be taken over')
@@ -75,6 +82,10 @@ async function main() {
   skew += 61_000; const v = await call('/contest'); assert.equal(v.phase, 'live'); assert.equal(v.rows[0].name, 'Ada'); assert.equal(v.rows[0].prize, 500); assert.equal(v.rows[1].prize, 300); ok('ranked, with prizes')
   assert(v.rows.every((r: any) => String(+r.volume.toPrecision(2)) === String(+r.volume.toPrecision(12)))); const raw = json(v); assert(!raw.includes(a.card.address.slice(0, 40)) && !raw.includes(String(a.u.view.account))); ok('volumes are rounded, and no account shows')
   cfg.end = now() - 1000; const was2 = (await a.claim()).volume; await pass(.1); await a.trade(BLOB, true, pe('0.1')); near((await a.claim()).volume, was2, 'trades after the end do not count')
+  await refuse(() => call('/contest/winners', { key: 'nope' }), /not right/, 'nobody sees the winners without the key'); await refuse(() => call('/contest/winners', { key: 'a-long-enough-test-key' }), /a day/, 'and not before late trades are in')
+  await pass(25); const w = await call('/contest/winners', { key: 'a-long-enough-test-key' }); assert.equal(w[0].name, 'Ada'); assert.equal(w[0].prize, 500); assert.equal(w[0].address, a.card.address); ok('then it says who to pay, and where')
+  skew += 60_000; const vol = await call('/volume'), vb = await s.pub.getContractEvents({ address: s.c.vault, abi: [{ type: 'event', name: 'Trade', inputs: [{ name: 'tokenIn', type: 'address', indexed: true }, { name: 'tokenOut', type: 'address', indexed: true }, { name: 'amountIn', type: 'uint256' }, { name: 'amountOut', type: 'uint256' }] }] as const, fromBlock: 0n }) as any[]
+  assert.equal(vol.total.trades, vb.length); near(vol.total.eth, vb.reduce((t, l) => t + eth(l.args.tokenIn.toLowerCase() === ETH.toLowerCase() ? l.args.amountIn : l.args.amountOut), 0), 'total volume matches the chain'); near(vol.coins.reduce((t: number, c: any) => t + c.eth, 0), vol.total.eth, 'and so do the coins')
   console.log('\nAll good'); process.exit(0)
 }
 main().catch(e => { console.error(e); process.exit(1) })

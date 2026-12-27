@@ -836,13 +836,13 @@ function Enter({ opening }: { opening: boolean }) {
 const streamPref = local<boolean>('stream', false)
 /** The contest, inside the terminal. */
 function Contest() {
-  const s = useStore(), usd = s.coin?.quote.usd ?? s.ours?.quote.usd ?? 0, m = s.entry_
+  const s = useStore(), usd = s.ours?.quote.usd ?? 0, m = s.entry_
   useEffect(() => { void s.loadBoard(); const t = setInterval(() => { if (!document.hidden) void s.loadBoard() }, 30_000); return () => clearInterval(t) }, [s.bag, s.seed])
   return <Board b={s.board} usd={usd} me={m?.in ? m.id : undefined} bad={s.boardBad} />
 }
 /** Your own place in it. Only you see these exact numbers. */
 function Standing() {
-  const s = useStore(), b = s.board, m = s.entry_, now = useNow(), [name, setName] = useState(''), [busy, setBusy] = useState(false), [err, setErr] = useState(''), usd = s.coin?.quote.usd ?? s.ours?.quote.usd ?? 0
+  const s = useStore(), b = s.board, m = s.entry_, now = useNow(), [name, setName] = useState(''), [busy, setBusy] = useState(false), [err, setErr] = useState(''), usd = s.ours?.quote.usd ?? 0
   if (!b || !s.seed || b.phase === 'soon') return null
   const go = async (f: () => Promise<unknown>) => { setErr(''); setBusy(true); try { await f() } catch (e) { setErr((e as Error).message) } finally { setBusy(false) } }
   const $ = (x: number) => '$' + (x * usd).toLocaleString('en-US', { maximumFractionDigits: x * usd < 100 ? 2 : 0 }), on = m?.in && m.heldSince ? m.heldSince + b.holdHours * 3_600_000 : null, need = Number(b.holdMin).toLocaleString('en-US')

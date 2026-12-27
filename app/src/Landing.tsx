@@ -1,4 +1,4 @@
-import { APP_URL, TOKEN } from './site'
+import { APP_URL, TOKEN, EXPLORER } from './site'
 import { useEffect, useRef, useState } from 'react'
 import { Seal, Wordmark } from './brand'
 import { startMotion } from './motion'
@@ -54,7 +54,7 @@ function Hero() {
 
 function End() {
   return <footer className="end2"><img src={endArt} alt="" loading="lazy" decoding="async" />
-    <div><h2><L>Nobody's watching.</L><L>That's the point.</L></h2><a className="go" href={APP_URL}>Trade alpha</a><Token /></div></footer>
+    <div><h2><L>Nobody's watching.</L><L>That's the point.</L></h2><a className="go" href={APP_URL}>Trade alpha</a><Token /><nav className="foot" aria-label="More"><a href="/docs">Docs</a><a href="/changelog">Changelog</a><a href="https://github.com/newjeudev2999/sorien" target="_blank" rel="noreferrer">GitHub</a><a href={`${EXPLORER}/token/${TOKEN.ca}`} target="_blank" rel="noreferrer">$SORI contract</a></nav></div></footer>
 }
 
 /** When the next ferry leaves, read from the relayer and counted down here. */
@@ -106,7 +106,7 @@ export function Landing() {
   useEffect(() => startMotion(root.current!, still), [])
   return <div className="landing" ref={root}>
     <header className="top"><a href="#" className="brand" aria-label="Sorien home"><Seal s={34} /><Wordmark h={20} /></a>
-      <nav><a href="#how">How it works</a><a href="/sori">$SORI</a><a href="/docs">Docs</a><a className="go small" href={APP_URL}>Trade alpha</a></nav></header>
+      <nav><a href="#how">How it works</a><a href="/contest">Competition</a><a href="/sori">$SORI</a><a href="/docs">Docs</a><a className="go small" href={APP_URL}>Trade alpha</a></nav></header>
     <Hero />
     <div className="sheet"><How /><Quantum /><Faq />
       <End /></div>

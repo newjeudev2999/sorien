@@ -126,7 +126,7 @@ class Store {
     // The terminal opens on $SORI, unless a link named another coin.
     const first = this.linked; void (first ? this.byAddress([first]) : Promise.resolve([] as Coin[])).then(([c]) => { if (c && !this.coin) this.coin = c; return this.loadOurs() }).then(() => { this.coin ??= this.ours ?? this.coins[0] ?? null; this.settled = true; this.bump() })
     setInterval(() => { if (!document.hidden) void this.loadOurs() }, 15_000)
-    setInterval(() => { if (!document.hidden) void this.loadCoins() }, 20_000); setInterval(() => void this.refresh(), 8_000); setInterval(() => void this.agent(), 12_000); setInterval(() => void this.quietTick(), 2_000)
+    setInterval(() => { if (!document.hidden) void this.loadCoins() }, 20_000); setInterval(() => void this.refresh(), 8_000); setInterval(() => void this.agent(), 12_000); setInterval(() => void this.keepCount(), 90_000); setInterval(() => void this.quietTick(), 2_000)
     try { new Worker(new URL('./tick.ts', import.meta.url), { type: 'module' }).onmessage = () => { void this.exitTick(); void this.quietTick() } } catch { setInterval(() => void this.exitTick(), 4_000) }
     // Another tab may be running or changing the same order.
     window.addEventListener('storage', e => { if (e.key === 'sorien.exits') { this.exits = disk.get<Exit[] | null>('exits', null) ?? []; this.bump() } if (e.key === 'sorien.quiet') { this.quiet = disk.get('quiet', null); this.bump() } if (e.key?.startsWith('sorien.basis')) { this.books = {}; this.bump() } if (e.key === 'sorien.bags') this.loadBags(); if (e.key === 'sorien.tickets') { this.allTickets = disk.get<Ticket[] | null>('tickets', null) ?? []; this.bump() } })
@@ -253,12 +253,20 @@ class Store {
     if (this.seed && this.board?.phase !== 'soon') { const n = this.bag; try { this.mine[n] = await this.call('/contest/me', this.card(n)); if (this.mine[n]?.in) await this.count(n) } catch { /* next time */ } }
     this.bump()
   }
+  /** Keeps every account that has entered up to date, whichever page is open, so quiet orders and exit plans are counted too. */
+  async keepCount() {
+    if (!this.seed || !this.cfg?.contest || !this.cfg.relayer || this.old || !this.chain || this.step || document.hidden) return; const { start, end } = this.cfg.contest, t = Date.now(); if (!start || !end || t < start || t > end + 86_400_000) return
+    if (!this.board || this.board.phase === 'soon' || this.board.since == null) try { this.board = await this.call('/contest') } catch { return }
+    for (const { n } of this.bags) try { if (!this.mine[n]) this.mine[n] = await this.call('/contest/me', this.card(n)); if (this.mine[n]?.in) await this.count(n) } catch { /* next time */ }
+  }
   /** Shows the scorer which trades are ours. Only trades are named: never deposits, withdrawals or balances. */
   private async count(n: number, name?: string) {
     const since = this.board?.since; if (since == null && !name) return
     const v = this.acct(n).main.view; await this.chain!.prepare(v); const legs = since == null ? [] : this.chain!.legs(v, since), m = this.mine[n]
     if (!name && m?.in && legs.length <= m.claimed) return
-    this.mine[n] = await this.call('/contest/claim', { ...this.card(n), name, claims: legs }); this.bump()
+    // The newest ones are enough when the rest are already in. They go in parts, since a busy account can have thousands.
+    legs.sort((x, y) => x.i - y.i); const todo = !name && m?.in && legs.length - m.claimed < 300 ? legs.slice(-300) : legs
+    for (let i = 0; i === 0 || i < todo.length; i += 300) this.mine[n] = await this.call('/contest/claim', { ...this.card(n), ...(i ? {} : { name }), claims: todo.slice(i, i + 300) }); this.bump()
   }
   enterContest = async (name: string) => { await this.refresh(); this.board = await this.call('/contest'); await this.count(this.bag, name || ' ') }
   /** The biggest single piece of $SORI in this account. The hold is measured on one piece, so it has to be big enough alone. */

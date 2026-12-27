@@ -5,7 +5,9 @@ import { encodeFunctionData, getAddress, isAddress, type Hex, type PublicClient,
 import { gateAbi, routed, vaultAbi as abi2, vaultAbiV1, type Contracts } from '../app/src/zk/chain'
 import { FIELD, ETH, ZERO, hashExt, type ExtData } from '../app/src/zk/core'
 import type { ProofStruct } from '../app/src/zk/prove'
+import { createHash, timingSafeEqual } from 'node:crypto'
 import { createContest } from './contest'
+import { createVolume } from './volume'
 import type { ContestCfg } from '../app/src/contest'
 import { Busy, json, unjson, type State, type Ticket } from './state'
 export { json, unjson }
@@ -16,7 +18,7 @@ const GAS = { trade: 5_200_000n, enter: 1_500_000n, ride: 5_200_000n }
 
 type Opts = {
   pub: PublicClient; wallet: WalletClient; c: Contracts; origin?: string
-  state: State; blocked?: Set<string>; ferryEveryMs: number; contest?: ContestCfg; now?: () => number
+  state: State; blocked?: Set<string>; ferryEveryMs: number; contest?: ContestCfg; /** Opens the winners' list. Kept as a secret on the server. */ prizeKey?: string; /** The vault before this one, so its trades are counted too. */ before?: { vault: Hex; deployBlock: number }; now?: () => number
 }
 class Refuse extends Error { constructor(public status: number, m: string) { super(m) } }
 
@@ -62,6 +64,8 @@ export function createRelayer(o: Opts) {
     const s = checkShape({ proof, ext: { ...ext, relayer: me } }); void s
     try { await pub.simulateContract({ account: me, address: c.vault, abi: vaultAbi, functionName: 'transact', args: [proof, ext] as never }); return 'ok' } catch (err: any) { return err?.walk?.((x: any) => x?.data?.errorName)?.data?.errorName ?? err?.cause?.data?.errorName ?? '' }
   } }) : null
+  const volume = createVolume({ pub, now, window: o.contest, vaults: [...(o.before ? [{ vault: o.before.vault, from: BigInt(o.before.deployBlock) }] : []), { vault: c.vault, from: BigInt(c.deployBlock) }] })
+  const sha = (x: string) => createHash('sha256').update(x).digest(), isBoss = (k: unknown) => !!o.prizeKey && o.prizeKey.length >= 16 && typeof k === 'string' && timingSafeEqual(sha(k), sha(o.prizeKey))
   const closed = () => { throw new Refuse(404, 'There is no competition right now') }
   const routes: Record<string, (b: any) => Promise<unknown>> = {
     async 'GET /info'() {
@@ -73,6 +77,8 @@ export function createRelayer(o: Opts) {
       const t = now(), every = o.ferryEveryMs, due = !nextFerry ? t + every : nextFerry > t || waiting.size ? nextFerry : nextFerry + Math.ceil((t - nextFerry) / every) * every
       return { relayer: me, fees: await fees(), nextFerry: due, waiting: Object.fromEntries(waiting), cap, exposure, feeBps, minRiders, ferries, paused, flowRoom }
     },
+    'GET /volume': () => volume(),
+    async 'POST /contest/winners'(b) { if (!contest) return closed(); if (!isBoss(b?.key)) throw new Refuse(403, o.prizeKey ? 'That key is not right' : 'No key is set on the server yet'); return contest.winners() },
     'GET /contest': () => (contest ? contest.board() : closed()), 'POST /contest/me': b => (contest ? contest.me(b) : closed()), 'POST /contest/claim': b => (contest ? contest.claim(b) : closed()), 'POST /contest/hold': b => (contest ? contest.hold(b) : closed()),
     async 'POST /relay'(b) {
       const { proof, ext } = checkShape(b)
@@ -185,7 +191,7 @@ export function createRelayer(o: Opts) {
       const raw = req.method === 'POST' ? await body(req) : ''
       let b; try { b = raw ? unjson(raw) : undefined } catch { throw new Refuse(400, 'Malformed request') }
       const out = json(await f(b))
-      res.writeHead(200, { ...h, 'cache-control': req.method === 'GET' && /\/contest(\?|$)/.test(req.url ?? '') ? 'public, s-maxage=30, stale-while-revalidate=120' : 'no-store' }).end(out)
+      res.writeHead(200, { ...h, 'cache-control': req.method === 'GET' && /\/(contest|volume)(\?|$)/.test(req.url ?? '') ? 'public, s-maxage=30, stale-while-revalidate=120' : 'no-store' }).end(out)
     } catch (e: any) {
       if (e instanceof Busy) e = new Refuse(503, 'The relayer is busy. Try again in a minute.')
       // No request details are logged. They could tie a person to a trade.

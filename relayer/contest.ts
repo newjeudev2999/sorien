@@ -8,7 +8,7 @@ import { ETH, FIELD, complete, parseAddress, partialOf } from '../app/src/zk/cor
 import type { ContestCfg } from '../app/src/contest'
 import type { State } from './state'
 
-type Deal = { /** The leaf the trade made. */ i: number; c: bigint; ours: boolean; eth: bigint; got: bigint; token: Hex; t: number; block: bigint }
+type Deal = { /** The leaf the trade made. */ i: number; c: bigint; ours: boolean; eth: bigint; got: bigint; token: Hex; /** The coin traded, which way, and how much of it. */ coin: string; buy: boolean; size: bigint; t: number; block: bigint }
 type Hold = { n: bigint; from: number; block: bigint; until?: number }
 type Entrant = { name: string; key: Hex; at: number; claims: number[]; holds: Hold[] }
 type Book = { who: Record<string, Entrant> }
@@ -40,7 +40,7 @@ export function createContest(o: { pub: PublicClient; c: Contracts; state: State
     for (const ls of byTx.values()) { const t = ls.find(l => l.eventName === 'Trade'), leg = ls.find(l => l.eventName === 'NewCommitment' && l.args.amount > 0n); if (t && leg) found.push([t, leg]) }
     for (let i = 0; i < found.length; i += 20) await Promise.all(found.slice(i, i + 20).map(async ([t, leg]) => {
       const a = t.args as { tokenIn: Hex; tokenOut: Hex; amountIn: bigint; amountOut: bigint }, buy = a.tokenIn.toLowerCase() === ETH.toLowerCase(), i = Number(leg.args.index)
-      deals.set(i, { i, c: leg.args.commitment, ours: (buy ? a.tokenOut : a.tokenIn).toLowerCase() === token(), eth: buy ? a.amountIn : a.amountOut, got: leg.args.amount, token: leg.args.token, t: await clock(t.blockNumber), block: t.blockNumber })
+      deals.set(i, { i, c: leg.args.commitment, ours: (buy ? a.tokenOut : a.tokenIn).toLowerCase() === token(), eth: buy ? a.amountIn : a.amountOut, got: leg.args.amount, token: leg.args.token, coin: (buy ? a.tokenOut : a.tokenIn).toLowerCase(), buy, size: buy ? a.amountOut : a.amountIn, t: await clock(t.blockNumber), block: t.blockNumber })
     }))
     // The last few blocks are read again next time, in case a node was a little behind. A trade is kept once either way.
     next = head > 60n + BigInt(c.deployBlock) ? head - 60n : BigInt(c.deployBlock); fresh = now()
@@ -58,9 +58,19 @@ export function createContest(o: { pub: PublicClient; c: Contracts; state: State
     return hit
   }
   const multiplier = (w: Entrant, d: Deal) => (!d.ours ? 1 : w.holds.some(h => d.t >= h.from + HOLD && d.t <= (h.until ?? Infinity)) ? cfg.heldBoost : cfg.tradeBoost)
+  /** How much of each trade counts. Going in and straight back out of a coin is matched up, newest first, and that part adds nothing either way. */
+  function flips(ds: Deal[]): number[] {
+    const part = ds.map(() => 1); if (!cfg.flipMinutes) return part
+    const ms = cfg.flipMinutes * 60_000, order = ds.map((_, k) => k).sort((a, b) => ds[a].t - ds[b].t || ds[a].i - ds[b].i), left = ds.map(d => d.size)
+    for (const [n, k] of order.entries()) for (let j = n - 1; j >= 0 && left[k] > 0n; j--) {
+      const o = order[j]; if (ds[k].t - ds[o].t >= ms) break; if (ds[o].coin !== ds[k].coin || ds[o].buy === ds[k].buy || left[o] === 0n) continue
+      const x = left[o] < left[k] ? left[o] : left[k]; left[o] -= x; left[k] -= x
+    }
+    return ds.map((d, k) => (d.size > 0n ? Number(left[k]) / Number(d.size) : 1))
+  }
   function score(w: Entrant) {
-    let plain = 0, total = 0, trades = 0, boost = 1
-    for (const i of w.claims) { const d = deals.get(i); if (!d || !counts(d)) continue; const e = Number(d.eth) / 1e18, m = multiplier(w, d); plain += e; total += e * m; trades++; if (m > boost) boost = m }
+    let plain = 0, total = 0, trades = 0, boost = 1; const ds = w.claims.map(i => deals.get(i)).filter((d): d is Deal => !!d && counts(d)), kept = flips(ds)
+    for (const [k, d] of ds.entries()) { const e = (Number(d.eth) / 1e18) * kept[k], m = multiplier(w, d); plain += e; total += e * m; trades++; if (m > boost) boost = m }
     return { plain, total, trades, boost }
   }
   const prize = (rank: number) => cfg.prizes.find(p => rank >= p.from && rank <= p.to)?.usd ?? 0
@@ -73,7 +83,7 @@ export function createContest(o: { pub: PublicClient; c: Contracts; state: State
   /** What everyone sees. It moves every few minutes, not with each trade, so a jump can't be matched to a trade that just happened. */
   async function board() {
     if (shown && now() - shown.at < (phase() === 'live' ? cfg.everyMs : 60_000) && shown.v.phase === phase()) return shown.v
-    const base = { phase: phase(), start: cfg.start, end: cfg.end, prizes: cfg.prizes, pot: cfg.prizes.reduce((s, p) => s + p.usd * (p.to - p.from + 1), 0), tradeBoost: cfg.tradeBoost, heldBoost: cfg.heldBoost, holdHours: cfg.holdHours, holdMin: cfg.holdMin }
+    const base = { phase: phase(), start: cfg.start, end: cfg.end, prizes: cfg.prizes, pot: cfg.prizes.reduce((s, p) => s + p.usd * (p.to - p.from + 1), 0), tradeBoost: cfg.tradeBoost, heldBoost: cfg.heldBoost, holdHours: cfg.holdHours, holdMin: cfg.holdMin, ...(cfg.flipMinutes ? { flipMinutes: cfg.flipMinutes } : {}) }
     if (base.phase === 'soon') { shown = { at: now(), v: { ...base, rows: [], people: 0, since: null, updated: now() } }; return shown.v }
     const t = await table(), first = [...deals.values()].filter(counts).reduce((m, d) => Math.min(m, d.i), Infinity)
     const v = { ...base, people: t.length, since: Number.isFinite(first) ? first : null, updated: now(), rows: t.slice(0, 100).map((x, i): Row => ({ rank: i + 1, name: x.w.name, id: idOf(x.a), volume: blur(x.total), boost: x.boost, prize: prize(i + 1) })) }
@@ -124,5 +134,11 @@ export function createContest(o: { pub: PublicClient; c: Contracts; state: State
     const s = score(w), live = w.holds.filter(h => !h.until)
     return { in: true, name: w.name, id: idOf(id), rank: k < 0 ? null : k + 1, prize: k < 0 ? 0 : prize(k + 1), volume: s.total, plain: s.plain, trades: s.trades, claimed: w.claims.length, heldSince: live.length ? Math.min(...live.map(h => h.from)) : null }
   }
-  return { board, claim, hold, async me(b: any) { const m = who(b), w = (await read()).who[m.id]; if (!w || w.key !== m.key) return { in: false }; return mineOf(m.id) } }
+  /** Who to pay, and where. Only for whoever runs the contest, and only once late trades can no longer be added. */
+  async function winners() {
+    if (phase() !== 'over') throw no(409, 'The competition is still running'); if (now() < cfg.end! + GRACE) throw no(409, 'People have a day to add their last trades. Come back then.')
+    const n = Math.max(...cfg.prizes.map(p => p.to)), t = (await table()).slice(0, n)
+    return Promise.all(t.map(async (x, i) => ({ rank: i + 1, name: x.w.name, volume: x.total, prize: prize(i + 1), address: String(await state.get('contest:to:' + x.a) ?? '') })))
+  }
+  return { board, claim, hold, winners, async me(b: any) { const m = who(b), w = (await read()).who[m.id]; if (!w || w.key !== m.key) return { in: false }; return mineOf(m.id) } }
 }

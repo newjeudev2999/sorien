@@ -29,7 +29,7 @@ function start(contracts: any) {
   return createRelayer({
     pub: createPublicClient({ chain, transport: http(cfg.rpc) }) as never, wallet: createWalletClient({ chain, account: privateKeyToAccount(key as Hex), transport: http(cfg.rpc) }),
     c: contracts, origin: 'null', state: redisState(url, token, `sorien:${contracts.vault}`), // same site only, so no other origin is allowed
-    blocked: new Set((env('BLOCKED_WALLETS') ?? '').toLowerCase().split(/[\s,]+/).filter(Boolean)), ferryEveryMs: Number(env('FERRY_MINUTES') ?? 60) * 60_000, contest: contracts === cfg.contracts ? (cfg as { contest?: ContestCfg }).contest : undefined,
+    blocked: new Set((env('BLOCKED_WALLETS') ?? '').toLowerCase().split(/[\s,]+/).filter(Boolean)), ferryEveryMs: Number(env('FERRY_MINUTES') ?? 60) * 60_000, prizeKey: env('CONTEST_KEY'), before: contracts === cfg.contracts ? (cfg as { old?: never }).old : undefined, contest: contracts === cfg.contracts ? (cfg as { contest?: ContestCfg }).contest : undefined,
   })
 }
 export default async (req: IncomingMessage, res: ServerResponse) => {
