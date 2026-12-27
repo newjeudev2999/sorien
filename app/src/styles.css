@@ -952,3 +952,6 @@ html.midnight .app{--glass:#080c17;--paper:#0f1424}html.midnight .app .side>:is(
 /* The previous vault, in the balance card */
 .app .side .w-old{display:block;width:100%;height:auto;margin:.9rem 0 0;padding:0;background:none;box-shadow:none;color:var(--soft);font-size:.95rem;font-weight:560;text-align:left;line-height:1.35}.app .side button.w-old:not(.got){text-decoration:underline;text-underline-offset:3px}
 .app .side .w-old.got{display:flex;align-items:center;justify-content:space-between;gap:.8rem;padding:.75rem .8rem .75rem 1rem;border-radius:1rem;background:#ffdfe8;color:#1a0f14}.app .side .w-old.got em{flex:none;font-style:normal;font-weight:680;background:#1a0f14;color:#fff;border-radius:99px;padding:.45rem .9rem}
+
+/* Any amount out of the previous vault */
+.anyw{display:flex;justify-content:center;gap:.5rem;margin:.2rem 0 .4rem}.app .side .anyw button{height:2.4rem;padding:0 1.1rem;border-radius:99px;background:var(--glass);color:var(--ink);box-shadow:none;font-weight:620}.app .side .anyw button[aria-pressed=true]{background:var(--pink);color:#1a0f14}
