@@ -883,7 +883,7 @@ function Terminal() {
   useEffect(() => { const f = (e: KeyboardEvent) => { if (e.key === 'Escape' && desk && view === 'terminal' && !open && !/INPUT|TEXTAREA|SELECT/.test((e.target as HTMLElement).tagName)) widen(true) }; addEventListener('keydown', f); return () => removeEventListener('keydown', f) })
   return <div className={stream ? 'app stream' : 'app'}>
     <header><a className="brand" href={HOME_URL} aria-label="Sorien home"><Seal s={32} /><Wordmark h={17} /></a>
-      <div className="seg viewsw" role="group" aria-label="View">{(['terminal', 'pulse', ...(s.cfg?.contest && !s.old ? ['contest' as const] : [])] as const).map(v => <button key={v} aria-pressed={view === v} onClick={() => setView(v)}>{v === 'terminal' ? 'Terminal' : v === 'pulse' ? 'Pulse' : 'Contest'}</button>)}</div>
+      <div className="seg viewsw" role="group" aria-label="View">{(['terminal', 'pulse', ...(s.cfg?.contest && !s.old ? ['contest' as const] : [])] as const).map(v => <button key={v} aria-pressed={view === v} onClick={() => setView(v)}>{v === 'terminal' ? 'Terminal' : v === 'pulse' ? 'Pulse' : 'Competition'}</button>)}</div>
       {view === 'terminal' && <TopSearch />}
       <nav aria-label="Sections">{s.seed && TABS.filter(x => !s.old || x !== 'Deposit').map(x => <button key={x} aria-current={x === t ? 'page' : undefined} onClick={() => setT(x)}>{x}{x === 'Agent' && <svg className="navlock" viewBox="0 0 24 24" aria-label="Locked"><path d="M7 11V8a5 5 0 0 1 10 0v3" /><rect x="4.500" y="11" width="15" height="10" rx="3" /></svg>}</button>)}</nav>
       {s.seed && <Switcher go={x => { setView('terminal'); setT(x) }} />}

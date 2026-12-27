@@ -4,7 +4,7 @@ import { Seal, Wordmark } from './brand'
 /** What shipped, newest first. Only things that are live. */
 export const LOG: [day: string, title: string, items: string[]][] = [
   ['2026-12-27', 'Trade every Pons coin, stock pairs included', [
-    'The Sorien trading contest: $2,000 for 20 winners, with a leaderboard that ranks volume and never shows whose trades are whose.',
+    'The Sorien trading competition: $2,000 for 20 winners, with a leaderboard that ranks volume and never shows whose trades are whose.',
     'A new vault trades every Pons coin, whether it is paired with ETH, with dollars, or with a stock like NVDA, COST or MSFT, and coins still on their launch curve too. You pay in ETH and get ETH back. The steps in between happen in one trade.',
     'Deposits and withdrawals now go up to 0.5 ETH a piece.',
     'Money in the first vault is safe. If you have some there, the terminal shows a button to take it out.',

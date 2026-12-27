@@ -15,7 +15,7 @@ const hasAccount = () => { try { return localStorage.getItem('sorien.passkey') =
 // Old links to the terminal on the main address, and the way home from the alpha one, both lead across.
 const cross = () => { if (MAIN && location.hash === '#app') location.replace(APP_URL); if (ALPHA && location.hash === '#home') location.replace(HOME_URL) }
 cross()
-function view() { const p = location.pathname.replace(/\/$/, ''); return p === '/sori' ? 'sori' : p === '/contest' ? 'contest' : p === '/changelog' ? 'changes' : p === '/docs' || location.hash === '#docs' ? 'docs' : ALPHA || (!MAIN && (location.hash === '#app' || (hasAccount() && !location.hash))) ? 'app' : 'home' }
+function view() { const p = location.pathname.replace(/\/$/, ''); return p === '/sori' ? 'sori' : p === '/contest' || p === '/competition' ? 'contest' : p === '/changelog' ? 'changes' : p === '/docs' || location.hash === '#docs' ? 'docs' : ALPHA || (!MAIN && (location.hash === '#app' || (hasAccount() && !location.hash))) ? 'app' : 'home' }
 // Someone heading straight for the terminal needs the coin list first. It is asked for now, while the rest of the app is still downloading.
 // The terminal is closed on phones until it fits them well. A small touch screen counts as a phone, a narrow window on a computer does not.
 const phone = matchMedia('(pointer:coarse)').matches && Math.min(screen.width, screen.height) < 600

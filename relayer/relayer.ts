@@ -62,7 +62,7 @@ export function createRelayer(o: Opts) {
     const s = checkShape({ proof, ext: { ...ext, relayer: me } }); void s
     try { await pub.simulateContract({ account: me, address: c.vault, abi: vaultAbi, functionName: 'transact', args: [proof, ext] as never }); return 'ok' } catch (err: any) { return err?.walk?.((x: any) => x?.data?.errorName)?.data?.errorName ?? err?.cause?.data?.errorName ?? '' }
   } }) : null
-  const closed = () => { throw new Refuse(404, 'There is no contest right now') }
+  const closed = () => { throw new Refuse(404, 'There is no competition right now') }
   const routes: Record<string, (b: any) => Promise<unknown>> = {
     async 'GET /info'() {
       const waiting = new Map<string, number>(), { tickets, nextFerry } = await state.read()

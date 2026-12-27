@@ -86,7 +86,7 @@ export function createContest(o: { pub: PublicClient; c: Contracts; state: State
   const who = (b: any) => { const p = typeof b?.address === 'string' && b.address.length < 2200 ? parseAddress(b.address) : null; if (!p || !/^0x[0-9a-f]{64}$/i.test(b?.key ?? '')) throw no(400, 'Malformed request'); return { id: String(p.account), account: p.account, key: hash(b.key) } }
   /** Adds trades to an entry. The first one that checks out is what opens it, so nobody can sit on an account that isn't theirs. */
   async function claim(b: any) {
-    const me = who(b); if (phase() === 'soon') throw no(400, 'The contest has not started yet'); if (cfg.end && now() > cfg.end + GRACE) throw no(400, 'The contest is over')
+    const me = who(b); if (phase() === 'soon') throw no(400, 'The competition has not started yet'); if (cfg.end && now() > cfg.end + GRACE) throw no(400, 'The competition is over')
     const list = Array.isArray(b.claims) ? b.claims.slice(0, 400) : []; if (list.some((x: any) => !Number.isInteger(x?.i) || typeof x?.b !== 'bigint' || x.b < 0n || x.b >= FIELD)) throw no(400, 'Malformed request')
     await sync()
     const mine = list.filter((x: any) => { const d = deals.get(x.i); return d && counts(d) && complete(partialOf(me.account, x.b), d.got, getAddress(d.token)) === d.c }).map((x: any) => x.i as number)
@@ -102,7 +102,7 @@ export function createContest(o: { pub: PublicClient; c: Contracts; state: State
   }
   /** Shows that this account still holds enough of our coin, and since when. The proof is a real one, for a trade that can never go through, so it is only ever checked. */
   async function hold(b: any) {
-    const me = who(b), { i, blinding, amount, inner, proof, ext } = b ?? {}; if (phase() === 'soon') throw no(400, 'The contest has not started yet')
+    const me = who(b), { i, blinding, amount, inner, proof, ext } = b ?? {}; if (phase() === 'soon') throw no(400, 'The competition has not started yet')
     if (!Number.isInteger(i) || i < 1 || [blinding, amount, inner].some(x => typeof x !== 'bigint' || x < 0n || x >= FIELD)) throw no(400, 'Malformed request')
     const bk = await read(), w = bk.who[me.id]; if (!w) throw no(409, 'Make one trade first, then you’re in'); if (w.key !== me.key) throw no(403, 'This account is already entered from somewhere else')
     await sync()

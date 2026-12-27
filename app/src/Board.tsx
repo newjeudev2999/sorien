@@ -14,7 +14,7 @@ const range = (p: { from: number; to: number }) => (p.from === p.to ? ['1st', '2
 export function Board({ b, usd, me, bad }: { b: B | null; usd: number; me?: string; bad?: boolean }) {
   const now = useNow(), top = b?.rows.slice(0, 3) ?? [], rest = b?.rows.slice(3) ?? [], most = b?.rows[0]?.volume || 1
   const when = !b ? '' : b.phase === 'live' && b.end ? `${left(b.end - now)} left` : b.phase === 'over' ? 'It’s over' : b.start ? `Starts in ${left(b.start - now)}` : 'Starting soon'
-  return <section className="contest" aria-label="Trading contest">
+  return <section className="contest" aria-label="Trading competition">
     <header className="c-hero"><img src={table} alt="" /><div><h2>{money(b?.pot ?? 2000)}<br />on the table.</h2><p>Trade in the vault. The most volume wins.</p></div>{b && <b className="c-when">{when}</b>}</header>
     {!b ? <p className="c-none">{bad ? 'The board isn’t answering right now. Trying again.' : 'Reading the board'}</p>
       : <>{b.rows.length > 0 && <div className="c-board">
