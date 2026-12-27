@@ -2,16 +2,16 @@
 
 https://sorien.xyz
 
-The post-quantum private trading terminal on Robinhood Chain. ETH goes into a shared vault, and you or your agent trade launchpad coins from inside it.
+The post-quantum private trading terminal on Robinhood Chain. ETH goes into a shared vault, and you trade Pons coins from inside it. The docs are at https://sorien.xyz/docs and what we ship, day by day, is at https://sorien.xyz/changelog.
 
-**Unaudited. Read this first.** The proofs use hashes only. There is no elliptic curve in them and no trusted setup, so the BN254 warning of 6 December 2026 doesn't apply to them. But the proof system was written for Sorien and no cryptographer has reviewed it. A mistake in it could let someone empty the vault. The vault is capped, and `HARD_CAP` can never be raised. Nobody should put in more than they can lose.
+**Unaudited. Read this first.** The proofs use hashes only. There is no elliptic curve in them and no trusted setup, so the BN254 warning of 6 December 2026 doesn't apply to them. But the proof system was written for Sorien and no cryptographer has reviewed it. A mistake in it could let someone empty the vault. The vault is capped at 20 ETH (`HARD_CAP`), which can never be raised, and only a quarter of it, or 1.5 ETH if that's more, can leave in any hour. Nobody should put in more than they can lose.
 
 ## How it works
 
-1. **In.** Each deposit uses a one-time address. ETH sent there can only become your private balance or go back to your refund wallet. Deposits come in a few fixed sizes.
-2. **Trade.** The vault swaps in the coin's own launchpad pool on Uniswap v4. The chain shows the vault trading, not who asked. The relayer sends the transaction and takes its gas from the trade.
-3. **Agent.** A pocket has two keys. The agent key can trade. The proof itself refuses to withdraw or send with it.
-4. **Out.** The ferry sends equal withdrawals together, once enough people are on board. You can also leave alone, at once.
+1. **In.** Each deposit uses a one-time address. ETH sent there can only become your private balance or go back to your refund wallet. Deposits come in fixed sizes: 0.005, 0.02, 0.05, 0.1, 0.2, 0.3, 0.4 and 0.5 ETH.
+2. **Trade.** You pay in ETH and get ETH back. The vault trades along the route your browser picked, through Uniswap v4 pools, Uniswap v3 pools and the Pons launch curve. That covers every Pons coin, whether it's paired with ETH, a stock or a dollar, or is still on its curve. The chain shows the vault trading, not who asked. The relayer sends the transaction and takes its gas from the trade.
+3. **Agent.** A pocket has two keys. The agent key can trade. The proof itself refuses to withdraw or send with it. The agent is locked in the app while we rebuild it.
+4. **Out.** The ferry sends equal withdrawals together, once three people are on board. You can also leave alone, at once.
 
 | Public | Private |
 |---|---|
@@ -21,9 +21,18 @@ The post-quantum private trading terminal on Robinhood Chain. ETH goes into a sh
 
 The relayer sees your IP address and can match it to the trades and withdrawals you send it. It keeps no request logs. Privacy depends on how many people use the vault. With a handful, it is weak.
 
+## In the app
+
+- **Several accounts.** One passkey holds up to 10, each with its own balance and orders. Nothing on chain ties them together.
+- **Quiet orders.** A trade cut into 4, 8 or 16 uneven pieces, sent at random times.
+- **Exit plans.** Price targets and a stop loss.
+- **Trading competition.** People who enter show the scorer which trades are theirs, and never their deposits, withdrawals or balance. The leaderboard shows a name and a rounded volume.
+
+Quiet orders and exit plans run in the browser, so the tab has to stay open.
+
 ## What the owner can do
 
-Pause deposits and trades, change the cap up to `HARD_CAP`, set the fee up to 1%, and set how many people a ferry needs. The owner cannot move funds or stop a withdrawal.
+Pause deposits and trades, change the cap up to `HARD_CAP`, set the fee up to 1%, set how many people a ferry needs, and stop counting a worthless coin towards the cap. The owner cannot move funds or stop a withdrawal.
 
 ## Run it
 
@@ -51,10 +60,12 @@ The ferry leaves when it's due and someone has the site open, or at the daily ch
 - No outside review yet.
 - The proof system is our own. See `stark/README.md` for exactly what it claims.
 - Wallet signatures, Robinhood Chain itself, the bridge, and notes sent to other people still rely on ordinary curves. Don't call Sorien quantum proof.
-- A proof is 87 KB. A trade uses about 4.6M gas, most of it paying for that data. Real cost on Robinhood Chain is untested.
+- A proof is 87 KB. A trade uses about 4.9M gas in our tests, most of it paying for that data. The app shows the network fee before you confirm.
 - The ferry checks riders in one by one before it leaves. Check-in shows the size of each withdrawal, not where it goes.
 - Deposit screening only checks the wallet that paid directly, against the list you give it.
 - The agent runs in the browser tab.
 - A ferry ticket is remembered only on the device that boarded.
-- Only launchpad coins paired with ETH can be traded. Coins that live in other pools need a route set by the owner.
+- Only Pons coins can be traded. Other tokens on Robinhood Chain aren't listed.
+- The terminal is closed on phones for now.
+- The first vault, at `0xCC8cDe5692e5aB4F24153C14F195895a3e62b150`, is replaced. People can still withdraw from it.
 - Prices, charts and trade history come from GeckoTerminal and the chain's explorer. If they are down, the lists stop moving but the vault still works.

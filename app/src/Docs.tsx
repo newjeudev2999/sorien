@@ -15,7 +15,7 @@ const DOCS: [id: string, title: string, body: (c?: Contracts) => React.ReactNode
     <p>Deposits come in fixed sizes: {(c?.version ?? 1) >= 2 ? '0.005, 0.02, 0.05, 0.1, 0.2, 0.3, 0.4 and 0.5' : '0.005, 0.02 and 0.05'} ETH. If everyone uses the same sizes, a deposit can't be matched to a withdrawal by its amount. You can type any amount in dollars or ETH. It's rounded to the nearest 0.005 ETH and goes in as a few of those pieces from one payment, each with its own small network fee.</p></>],
   ['inside', 'Inside: trades', c => <>
     <p>When you buy or sell, your browser makes a proof that you own enough to pay for the trade. A relayer sends it from its own wallet, {(c?.version ?? 1) >= 2 ? <>and the vault trades through the pools your browser picked. That works for every Pons coin, whether it's paired with ETH, a stock or a dollar, or is still on its launch curve.</> : <>and the vault swaps in the coin's own pool.</>} No wallet of yours signs anything.</p>
-    <p>Sorien trades launchpad coins paired with ETH. Coins that only live in other pools aren't supported yet.</p></>],
+    <p>{(c?.version ?? 1) >= 2 ? 'You pay in ETH and get ETH back. Only Pons coins are listed. Other tokens on Robinhood Chain aren\'t supported yet.' : 'Sorien trades launchpad coins paired with ETH. Coins that only live in other pools aren\'t supported yet.'}</p></>],
   ['out', 'Out: withdrawals', () => <>
     <p>Withdrawals of the same size leave together on the ferry. On chain it's one transaction with several identical riders. A ferry leaves once three people are aboard.</p>
     <p>You can also leave alone, at once. That's faster, and easier to pick out.</p></>],
@@ -51,6 +51,9 @@ const DOCS: [id: string, title: string, body: (c?: Contracts) => React.ReactNode
     <p>Pick a coin you hold, tap Sell, then Exit plan. Choose your targets, like half at 2x, and a stop loss if you want one. Sorien watches the price and sells for you.</p>
     <p>A target only sells when you'd really get that much back after fees. A stop needs two readings in a row, so one odd trade can't set it off. In a fast crash you can still get less than your stop price.</p>
     <p>It runs in your browser, so the tab has to stay open. If it's closed, nothing sells, and that includes your stop loss. When you come back and the price has passed one of your lines, it asks before it sells.</p></>],
+  ['competition', 'The trading competition', () => <>
+    <p>Entering is up to you. If you do, your browser shows the scorer which trades are yours, so it can add up your volume. It doesn't learn your deposits, your withdrawals or your balance.</p>
+    <p>The <a href="/contest">leaderboard</a> shows the name you picked and a rounded volume. The 1.7x boost comes from a proof that you've held 1,000,000 SORI for 6 hours. That proof does show the scorer the piece of SORI you hold.</p></>],
   ['agent', 'The agent', () => <>
     <p>The agent is locked while we rebuild it. This is how it works when it's on.</p>
     <p>You can move some ETH into a pocket and let an auto-trader work it. Its key can buy and sell. The proof itself stops it from withdrawing or sending your money anywhere.</p>
