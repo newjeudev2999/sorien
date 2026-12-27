@@ -1,7 +1,10 @@
 import { APP_URL, TOKEN } from './site'
 import { useEffect, useRef, useState } from 'react'
-import { SEAL, Seal, Wordmark } from './brand'
+import { Seal, Wordmark } from './brand'
 import { startMotion } from './motion'
+import night from './art/night.webp'
+import nightPhone from './art/night-phone.webp'
+import men from './art/men.webp'
 import inArt from './art/in.webp'
 import insideArt from './art/inside.webp'
 import outArt from './art/out.webp'
@@ -31,25 +34,25 @@ function Token() {
     <a href={TOKEN.pons} target="_blank" rel="noreferrer">Buy on Pons</a><a href="/sori">See the burns</a></div>
 }
 
-/** The hero: the seal, huge and cropped in the corner, and the line. The seal turns a little as the page scrolls away. */
+/** The hero: a painted night with the seal for a moon, the line, and two people standing on the terminal to look at it. */
 function Hero() {
   return <section className="hero">
-    <div className="stage sealed shown">
-      <svg className="bigseal" viewBox="-70 -70 606 606" aria-hidden="true"><circle cx="233" cy="233" r="303" /><path d={SEAL} fillRule="evenodd" /></svg>
+    <div className="stage night">
+      <picture className="sky"><source media="(max-width:600px)" srcSet={nightPhone} /><img src={night} alt="" fetchPriority="high" /></picture>
       <div className="stage-copy">
-        <div><h1><L>Trade behind</L><L>the glass.</L></h1>
-          <p className="line">The post-quantum private trading terminal on Robinhood Chain. 0% platform fee.</p></div>
-        <div className="cta soon"><p>Coming soon</p><a className="go" href={APP_URL}>Trade alpha</a></div>
-        <Token />
+        <h1><L>Trade behind</L><L>the glass.</L></h1>
+        <p className="line">The post-quantum private trading terminal on Robinhood Chain. 0% platform fee.</p>
+        <a className="go" href={APP_URL}>Trade alpha</a>
       </div>
-      <picture className="win"><source media="(max-width:900px)" srcSet="/terminal-phone.webp" /><img src="/terminal.webp" width="1600" height="960" alt="The Sorien terminal: a coin's chart, the buy panel and a private balance. The coins shown are made up." fetchPriority="high" /></picture>
+      <div className="shot"><img className="men" src={men} alt="" width="380" height="409" />
+        <picture><source media="(max-width:600px)" srcSet="/terminal-phone.webp" /><img src="/terminal.webp" width="2000" height="640" alt="The Sorien terminal, open on $SORI: its chart, the buy panel and a private balance. The other coins shown are made up." fetchPriority="high" /></picture></div>
     </div>
   </section>
 }
 
 function End() {
   return <footer className="end2"><img src={endArt} alt="" loading="lazy" decoding="async" />
-    <div><h2><L>Nobody's watching.</L><L>That's the point.</L></h2><a className="go" href={APP_URL}>Trade alpha</a></div></footer>
+    <div><h2><L>Nobody's watching.</L><L>That's the point.</L></h2><a className="go" href={APP_URL}>Trade alpha</a><Token /></div></footer>
 }
 
 /** When the next ferry leaves, read from the relayer and counted down here. */
