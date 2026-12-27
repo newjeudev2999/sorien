@@ -1,7 +1,7 @@
 // Market data for the terminal: the coins that trade in launchpad pools, with their candles, trades and holders.
 // Prices, volume, candles and trades come from GeckoTerminal. Holders, supply and creators come from the chain's explorer.
 // Nothing here touches the vault. It only reads public data and shapes it for the app.
-import { encodeAbiParameters, keccak256, type Hex } from 'viem'
+import { encodeAbiParameters, hexToString, keccak256, type Hex } from 'viem'
 
 export type MarketCfg = { manager: string; launchHook: string; network?: string; dex?: string; explorer?: string; rpc?: string; vault?: string; geckoKey?: string }
 type Json = Record<string, any>
@@ -21,6 +21,8 @@ export function wei(x: unknown) {
 
 /** The one pool a launchpad coin can trade in. The swap adapter works it out the same way. */
 export const poolIdOf = (token: string, hook: string) => keccak256(encodeAbiParameters([{ type: 'address' }, { type: 'address' }, { type: 'uint24' }, { type: 'int24' }, { type: 'address' }], [ZERO, token as Hex, 0, 200, hook as Hex]))
+/** Everything Pons has ever launched into: today's pools and the two older versions. */
+const PONS = ['pons-v3', 'pons-v2-dex', 'pons-v2', 'pons-dot-family']
 type OwnCandles = (token: string, interval: string) => Promise<[number, number, number, number, number, number][] | null>
 
 /** Money traded in the last six hours first. Coins nobody touched since follow, by their day. */
@@ -45,40 +47,82 @@ export function createMarket(cfg: MarketCfg, fetcher: typeof fetch = fetch, own?
   /** The one pool a launchpad coin can trade in. The swap adapter works it out the same way. */
   const poolId = (token: string) => keccak256(encodeAbiParameters([{ type: 'address' }, { type: 'address' }, { type: 'uint24' }, { type: 'int24' }, { type: 'address' }], [ZERO, token as Hex, 0, 200, hook as Hex]))
 
+  let ethUsd = 0
   function coinOf(p: Json, tokens: Map<string, Json>) {
     const a = p.attributes, t = tokens.get(p.relationships?.base_token?.data?.id), address = String(t?.address ?? '').toLowerCase()
-    if (!t || !isAddr(address) || String(a.address).toLowerCase() !== poolId(address)) return null // only coins the vault can actually trade
-    const tx = a.transactions ?? {}, n = (x: unknown) => (x == null || !Number.isFinite(+x) ? 0 : +x)
+    if (!t || !isAddr(address)) return null
+    const tx = a.transactions ?? {}, n = (x: unknown) => (x == null || !Number.isFinite(+x) ? 0 : +x), ours = String(a.address).toLowerCase() === poolId(address)
+    // The vault trades one kind of pool: a Pons coin against ETH. Every other Pons pool can still be looked at, and says what it trades against.
+    if (!ours && !PONS.includes(String(p.relationships?.dex?.data?.id ?? ''))) return null
+    const inEth = n(a.base_token_price_native_currency), usd = ours ? n(a.quote_token_price_usd) : inEth ? n(a.base_token_price_usd) / inEth : 0, pair = String(tokens.get(p.relationships?.quote_token?.data?.id)?.symbol ?? '')
+    if (usd) ethUsd = usd
     return {
       address, name: String(t.name ?? ''), symbol: String(t.symbol ?? ''), imageUrl: t.image_url && /^https:/.test(t.image_url) && !/missing/.test(t.image_url) ? thumb(t.image_url) : `/api/tokens/${address}/image?v=3`,
-      priceUsd: n(a.base_token_price_usd), price: String(a.base_token_price_quote_token ?? a.base_token_price_native_currency ?? '0'), marketCapUsd: n(a.market_cap_usd ?? a.fdv_usd),
+      priceUsd: n(a.base_token_price_usd), price: String((ours ? a.base_token_price_quote_token : null) ?? a.base_token_price_native_currency ?? '0'), marketCapUsd: n(a.market_cap_usd ?? a.fdv_usd),
       volume24hUsd: n(a.volume_usd?.h24), volume1hUsd: n(a.volume_usd?.h1), volume6hUsd: n(a.volume_usd?.h6), change24hPct: a.price_change_percentage?.h24 == null ? null : n(a.price_change_percentage.h24),
       traders1h: n(tx.h1?.unique_traders ?? n(tx.h1?.buyers) + n(tx.h1?.sellers)), swaps: n(tx.h24?.buys) + n(tx.h24?.sells), launchedAt: Date.parse(a.pool_created_at) || undefined,
-      liquidityUsd: n(a.reserve_in_usd), quote: { native: true, usd: n(a.quote_token_price_usd) },
+      liquidityUsd: n(a.reserve_in_usd), quote: { native: true, usd }, ...(ours ? {} : { pair: pair === 'WETH' ? 'ETH' : pair, pool: String(a.address).toLowerCase() }),
       // The market cap view needs the supply at once. It is worked out from the fully diluted value here, and the exact figure replaces it later.
       supply: n(a.fdv_usd) > 0 && n(a.base_token_price_usd) > 0 ? wei(Math.round(n(a.fdv_usd) / n(a.base_token_price_usd))) : undefined,
     }
   }
   type Coin = NonNullable<ReturnType<typeof coinOf>>
   async function pools(url: string, ttl = 15) {
-    const j = await get(`${url}${url.includes('?') ? '&' : '?'}include=base_token`, ttl), tokens = new Map<string, Json>((j.included ?? []).map((t: Json) => [t.id, t.attributes]))
+    const j = await get(`${url}${url.includes('?') ? '&' : '?'}include=base_token,quote_token`, ttl), tokens = new Map<string, Json>((j.included ?? []).map((t: Json) => [t.id, t.attributes]))
     return ((Array.isArray(j.data) ? j.data : j.data ? [j.data] : []) as Json[]).map(p => coinOf(p, tokens)).filter(Boolean) as Coin[]
   }
-  const uniq = (xs: Coin[]) => [...new Map(xs.map(c => [c.address, c])).values()]
+  /** One row per coin. The pool the vault can trade wins, then the busiest one. */
+  const uniq = (xs: Coin[]) => { const m = new Map<string, Coin>(); for (const c of xs) { const had = m.get(c.address); if (!had || (had.pair != null && (c.pair == null || c.volume24hUsd > had.volume24hUsd))) m.set(c.address, c) } return [...m.values()] }
   const ranked = async (sort: string, pages: number[]) => uniq((await Promise.all(pages.map(p => pools(`${N}/dexes/${dex}/pools?sort=${sort}&page=${p}`)))).flat())
-  const byAddress = async (addrs: string[]) => addrs.length ? pools(`${N}/pools/multi/${addrs.slice(0, 30).map(poolId).join(',')}`, 8) : []
+  /** The busiest coins of the older Pons versions and the other pairs. They move slowly, so they are asked for once a minute, and a list never fails because of them. */
+  const older = async (sort: string, page = 1) => (await Promise.all(PONS.filter(d => d !== dex).map(d => pools(`${N}/dexes/${d}/pools?sort=${sort}&page=${page}`, 60).catch(() => [] as Coin[])))).flat()
+  const listedCoins = async (addrs: string[]) => addrs.length ? (await pools(`${N}/pools/multi/${addrs.slice(0, 30).map(poolId).join(',')}`, 8)).filter(c => c.pair == null) : []
+  /** The Pons pool of a coin the vault can't trade: an older version, or a pair against something other than ETH. */
+  const elsewhere = async (a: string) => uniq(await pools(`${N}/tokens/${a}/pools?page=1`, 60).catch(() => [])).find(c => c.address === a)
+  const rpc = async (calls: [string, string][]) => {
+    const r = await fetcher(cfg.rpc!, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(calls.map(([to, data], id) => ({ jsonrpc: '2.0', id, method: 'eth_call', params: [{ to, data }, 'latest'] }))) })
+    const j = await r.json() as Json[]; return calls.map((_, i) => String(j.find(q => q.id === i)?.result ?? '0x'))
+  }
+  /** A coin nobody has traded yet is on no price feed. Its pool is still open on the chain, so it is read from there. */
+  async function fromChain(addrs: string[]): Promise<Coin[]> {
+    if (!cfg.rpc || !addrs.length) return []
+    const slot = (a: string) => keccak256(encodeAbiParameters([{ type: 'bytes32' }, { type: 'uint256' }], [poolId(a), 6n])), out = await rpc(addrs.flatMap(a => [[manager, '0x1e2eaeaf' + slot(a).slice(2)], [a, '0x06fdde03'], [a, '0x95d89b41'], [a, '0x18160ddd']] as [string, string][]))
+    if (!ethUsd) await pools(`${N}/dexes/${dex}/pools?sort=h24_tx_count_desc&page=1`).catch(() => [])
+    const text = (h: string) => { try { const n = parseInt(h.slice(66, 130), 16); return hexToString(`0x${h.slice(130, 130 + n * 2)}`).slice(0, 60) } catch { return '' } }
+    return addrs.flatMap((address, i) => {
+      const [at, name, symbol, total] = out.slice(i * 4, i * 4 + 4), root = /^0x[0-9a-f]{64}$/i.test(at) ? BigInt(at) & ((1n << 160n) - 1n) : 0n, sym = text(symbol); if (!root || !sym) return []
+      const price = 1 / (Number(root) / 2 ** 96) ** 2, supply = /^0x[0-9a-f]{1,64}$/i.test(total) ? BigInt(total) : 0n, priceUsd = price * ethUsd
+      return [{ address, name: text(name), symbol: sym, imageUrl: `/api/tokens/${address}/image?v=3`, priceUsd, price: price.toFixed(24), marketCapUsd: priceUsd * Number(supply / 10n ** 18n), volume24hUsd: 0, volume1hUsd: 0, volume6hUsd: 0, change24hPct: null, traders1h: 0, swaps: 0, launchedAt: undefined, liquidityUsd: 0, quote: { native: true, usd: ethUsd }, supply: String(supply) }] as Coin[]
+    })
+  }
+  const byAddress = async (addrs: string[]): Promise<Coin[]> => {
+    const want = [...new Set(addrs)].slice(0, 30), got = await listedCoins(want), lost = () => want.filter(a => !got.some(c => c.address === a))
+    if (lost().length) got.push(...await fromChain(lost()).catch(() => []))
+    if (lost().length) got.push(...(await Promise.all(lost().slice(0, 6).map(elsewhere))).filter(Boolean) as Coin[])
+    return got
+  }
+  /** Coins found by name on the chain's explorer, for the ones no price feed has heard of. */
+  const byName = async (q: string) => { const j = await get(`${B}/tokens?${new URLSearchParams({ q, type: 'ERC-20' })}`, 60); return ((j.items ?? []) as Json[]).map(t => String(t.address_hash ?? t.address ?? '').toLowerCase()).filter(isAddr).slice(0, 20) }
+  async function find(q: string) {
+    if (isAddr(q)) return byAddress([q])
+    const feed = (p: number) => pools(`${G}/search/pools?query=${encodeURIComponent(q)}&network=${cfg.network ?? 'robinhood'}&page=${p}`, 30).catch(() => [] as Coin[])
+    const [a, b, named] = await Promise.all([feed(1), feed(2), byName(q).catch(() => [])]), known = uniq([...a, ...b]), more = named.filter(x => !known.some(c => c.address === x && c.pair == null))
+    // A coin seen only in a pool we can't trade may also have one we can.
+    const extra = more.length ? await listedCoins(more).catch(() => []) : [], bare = more.filter(x => !extra.some(c => c.address === x) && !known.some(c => c.address === x))
+    return uniq([...known, ...extra, ...await fromChain(bare).catch(() => [])]).sort((x, y) => Number(y.symbol.toLowerCase() === q) - Number(x.symbol.toLowerCase() === q) || y.volume24hUsd - x.volume24hUsd)
+  }
 
   async function tokens(q: URLSearchParams) {
     const limit = Math.min(100, Math.max(1, Number(q.get('limit')) || 40)), page = Math.min(5, Math.max(1, Number(q.get('page')) || 1)), sort = q.get('sort') ?? 'trending'
     const addrs = (q.get('addresses') ?? '').toLowerCase().split(',').filter(isAddr), search = (q.get('search') ?? '').trim().toLowerCase().slice(0, 60)
     if (addrs.length) return { tokens: await byAddress(addrs), page: 1, pages: 1 }
-    if (search) return { tokens: isAddr(search) ? await byAddress([search]) : uniq(await pools(`${G}/search/pools?query=${encodeURIComponent(search)}&network=${cfg.network ?? 'robinhood'}`, 30)).slice(0, limit), page: 1, pages: 1 }
+    if (search) return { tokens: (await find(search)).slice(0, limit), page: 1, pages: 1 }
     if (sort === 'new') return { tokens: uniq((await Promise.all([page * 2 - 1, page * 2].map(p => pools(`${N}/new_pools?page=${p}`)))).flat()).slice(0, limit), page, pages: 5 }
-    if (sort === 'volume') return { tokens: (await ranked('h24_volume_usd_desc', [page * 2 - 1, page * 2])).sort((x, y) => y.volume24hUsd - x.volume24hUsd).slice(0, limit), page, pages: 5 }
+    if (sort === 'volume') return { tokens: uniq((await Promise.all([ranked('h24_volume_usd_desc', [page * 2 - 1, page * 2]), older('h24_volume_usd_desc', page)])).flat()).sort((x, y) => y.volume24hUsd - x.volume24hUsd).slice(0, limit), page, pages: 5 }
     // Hot is what people are trading now. Page one looks at the busiest coins by swaps and by volume, so one big coin with few swaps is not missed.
-    if (sort === 'trending' && page > 1) return { tokens: (await ranked('h24_tx_count_desc', [page * 2 - 1, page * 2])).sort(hottest).slice(0, limit), page, pages: 5 }
+    if (sort === 'trending' && page > 1) return { tokens: uniq((await Promise.all([ranked('h24_tx_count_desc', [page * 2 - 1, page * 2]), older('h24_volume_usd_desc', page)])).flat()).sort(hottest).slice(0, limit), page, pages: 5 }
     // Every other order is worked out here, over the most active coins.
-    const all = uniq([...(await ranked('h24_tx_count_desc', [1, 2])), ...(await ranked('h24_volume_usd_desc', [1, 2]))])
+    const all = uniq((await Promise.all([ranked('h24_tx_count_desc', [1, 2]), ranked('h24_volume_usd_desc', [1, 2]), older('h24_volume_usd_desc')])).flat())
     if (sort === 'trending') return { tokens: all.sort(hottest).slice(0, limit), page, pages: 5 }
     const key: Record<string, (c: Coin) => number> = { gainers: c => -(c.change24hPct ?? -Infinity), losers: c => c.change24hPct ?? Infinity, mcap: c => -c.marketCapUsd, hot: c => -c.volume1hUsd }
     const by = key[sort] ?? key.hot
@@ -90,16 +134,20 @@ export function createMarket(cfg: MarketCfg, fetcher: typeof fetch = fetch, own?
     let note = ''; const mine = own ? await own(a, interval).catch(e => { note = String((e as Error)?.message ?? e).slice(0, 140); return null }) : null
     if (mine?.length) return { source: 'chain', candles: mine.map(([t, o, h, l, c, v]) => ({ t: t * 1000, open: String(o), high: String(h), low: String(l), close: String(c), volumeQuote: wei(v) })) }
     const [unit, every] = IV[interval] ?? IV['1m']
-    const j = await get(`${N}/pools/${poolId(a)}/ohlcv/${unit}?aggregate=${every}&limit=300&currency=token`, unit === 'minute' ? 20 : 60).catch(e => { throw new Error(`${(e as Error).message}${note ? `; chain: ${note}` : ''}`) })
+    const bars = (pool: string, cur: string) => get(`${N}/pools/${pool}/ohlcv/${unit}?aggregate=${every}&limit=300&currency=${cur}`, unit === 'minute' ? 20 : 60)
+    let j = await bars(poolId(a), 'token').catch(e => { note = `${(e as Error).message}${note ? `; chain: ${note}` : ''}`; return null })
+    // Another pair's candles are asked for in dollars and turned back into ETH, so every chart in the app speaks the same language.
+    if (!j?.data?.attributes?.ohlcv_list?.length) { const c = await elsewhere(a); if (c?.pool && c.quote.usd) { const raw = await bars(c.pool, 'usd'), k = c.quote.usd; j = { data: { attributes: { ohlcv_list: ((raw.data?.attributes?.ohlcv_list ?? []) as number[][]).map(([t, ...x]) => [t, ...x.map(v => v / k)]) } } } } else if (!j) { if ((await fromChain([a]).catch(() => [])).length) return { source: 'none', candles: [] }; throw new Error(note) } }
     return { source: 'feed', note: note || undefined, candles: ((j.data?.attributes?.ohlcv_list ?? []) as number[][]).map(([t, o, h, l, c, v]) => ({ t: t * 1000, open: String(o), high: String(h), low: String(l), close: String(c), volumeQuote: wei(v) })).sort((x, y) => x.t - y.t) }
   }
 
   async function trades(a: string) {
-    const j = await get(`${N}/pools/${poolId(a)}/trades`, 10)
-    return { trades: ((j.data ?? []) as Json[]).slice(0, 100).map(({ id, attributes: x }) => {
+    let j = await get(`${N}/pools/${poolId(a)}/trades`, 10).catch(() => null), k = 0
+    if (!j?.data?.length) { const c = await elsewhere(a); if (c?.pool && c.quote.usd) { k = c.quote.usd; j = await get(`${N}/pools/${c.pool}/trades`, 10) } }
+    return { trades: ((j?.data ?? []) as Json[]).slice(0, 100).map(({ id, attributes: x }) => {
       const isBuy = x.kind === 'buy', parts = String(id).split('_')
       return { id: Number(x.block_number) * 10000 + (Number(parts[3]) || 0), block: Number(x.block_number), t: Date.parse(x.block_timestamp), txHash: x.tx_hash, sender: String(x.tx_from_address).toLowerCase(), isBuy,
-        quoteAmount: wei(isBuy ? x.from_token_amount : x.to_token_amount), tokenAmount: wei(isBuy ? x.to_token_amount : x.from_token_amount), price: String(isBuy ? x.price_to_in_currency_token : x.price_from_in_currency_token) }
+        quoteAmount: wei(k ? Number(x.volume_in_usd) / k : isBuy ? x.from_token_amount : x.to_token_amount), tokenAmount: wei(isBuy ? x.to_token_amount : x.from_token_amount), price: String(k ? Number(isBuy ? x.price_to_in_usd : x.price_from_in_usd) / k : isBuy ? x.price_to_in_currency_token : x.price_from_in_currency_token) }
     }) }
   }
 

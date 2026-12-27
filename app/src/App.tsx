@@ -39,14 +39,14 @@ const Chg = ({ v }: { v: number | null }) => (v == null ? <span className="chg">
 
 const SORTS: [Sort, string][] = [['trending', 'Hot'], ['volume', 'Vol'], ['new', 'New'], ['gainers', 'Gainers'], ['losers', 'Losers'], ['mcap', 'Cap']]
 /** Marks the one real $SORI, and anything pretending to be it. */
-const Badge = ({ c }: { c: Coin }) => isFake(c) ? <mark className="tagged fake" title={FAKE}>Not us</mark> : null
+const Badge = ({ c }: { c: Coin }) => isFake(c) ? <mark className="tagged fake" title={FAKE}>Not us</mark> : c.pair != null ? <mark className="tagged view" title="You can watch this coin here, but not trade it yet">{c.pair && c.pair !== 'ETH' ? `${c.pair} pair` : 'Older pool'}</mark> : null
 type RowProps = { by: Sort; c: Coin; on: boolean; wide: boolean; share: number; quick: string; off: boolean; busy: boolean; open: () => void; buy: () => void }
 /** One coin in the list. It is drawn again only when something it shows has changed, which most updates do not do. */
 const vol = (n: number) => (n >= 1 && n < 1000 ? `$${Math.round(n)}` : n > 0 && n < 1 ? '<$1' : usd(n))
 const Row = memo(function Row({ c, on, wide, by, share, quick, off, busy, open, buy }: RowProps) {
   return <li><button className={on ? 'row on' : 'row'} onClick={open}>
     <Pic c={c} /><span className="sym"><b>{c.symbol}<Badge c={c} /></b><small>{c.name}{wide && c.launchedAt ? ` · ${age(c.launchedAt)}` : ''}</small></span>{wide ? <><span className="wc">{price(c.priceUsd)}</span><span className="wc"><b>{usd(c.marketCapUsd)}</b></span><span className="wc wv">{usd(c.volume24hUsd)}<i><i style={{ width: `${Math.max(3, Math.min(100, share * 100))}%` }} /></i></span><span className="wc dim">{c.volume6hUsd != null ? vol(c.volume6hUsd) : ''}</span><span className="wc dim">{c.liquidityUsd ? usd(c.liquidityUsd) : ''}</span><span className="wc"><Chg v={c.change24hPct} /></span></> : <span className="r"><b>{by === 'trending' ? <>{vol(c.volume6hUsd ?? 0)}<i>6h</i></> : by === 'volume' ? <>{vol(c.volume24hUsd)}<i>24h</i></> : by === 'new' ? age(c.launchedAt) : usd(c.marketCapUsd)}</b><Chg v={c.change24hPct} /></span>}</button>
-    {quick !== '' && !isFake(c) && <button className="qb" disabled={off} aria-label={`Quick buy ${c.symbol} with ${quick} ETH`} onClick={buy}>{busy ? '…' : <><Bolt />{wide ? `Buy ${quick}` : quick}</>}</button>}</li>
+    {quick !== '' && !isFake(c) && c.pair == null && <button className="qb" disabled={off} aria-label={`Quick buy ${c.symbol} with ${quick} ETH`} onClick={buy}>{busy ? '…' : <><Bolt />{wide ? `Buy ${quick}` : quick}</>}</button>}</li>
 }, (a, b) => a.c === b.c && a.on === b.on && a.wide === b.wide && a.by === b.by && a.quick === b.quick && a.off === b.off && a.busy === b.busy && Math.abs(a.share - b.share) < .005)
 
 function Coins({ pick, wide, widen }: { pick: () => void; wide: boolean; widen: (w: boolean) => void }) {
@@ -59,7 +59,7 @@ function Coins({ pick, wide, widen }: { pick: () => void; wide: boolean; widen: 
   // Three cards above the full list: ours, pinned, then the hottest coin and the biggest gainer.
   const [spots, setSpots] = useState<[string, Coin, string][]>([])
   useEffect(() => { if (!wide) return; let live = true
-    const f = async () => { try { const hot = (await store.list('trending', 60)).filter(c => !isOurs(c) && !isFake(c)); if (!live || !hot.length) return
+    const f = async () => { try { const hot = (await store.list('trending', 60)).filter(c => !isOurs(c) && !isFake(c) && c.pair == null); if (!live || !hot.length) return
       const a = hot[0], b = hot.filter(c => c !== a && c.change24hPct != null).sort((x, y) => (y.change24hPct ?? 0) - (x.change24hPct ?? 0))[0], traded = (c: Coin) => c.volume6hUsd ? `${vol(c.volume6hUsd)} in 6 hours` : `${vol(c.volume24hUsd)} traded today`
       setSpots([['Hottest right now', a, traded(a)], ...(b ? [['Biggest gainer', b, traded(b)] as [string, Coin, string]] : [])]) } catch { /* the list below still works */ } }
     void f(); const t = setInterval(() => { if (!document.hidden) void f() }, 60_000); return () => { live = false; clearInterval(t) } }, [wide])
@@ -86,7 +86,7 @@ function Coins({ pick, wide, widen }: { pick: () => void; wide: boolean; widen: 
       {!found && !starred && s.more && <li className="note more">Loading more coins</li>}
       {starred && !found && !wl.length && <li className="note more">{watch.length ? 'Loading your watchlist' : 'Star a coin from its chart to keep it here. The list stays on this device.'}</li>}
       {!found && !starred && !list.length && !s.coinsError && <li className="note more">Loading coins</li>}
-      {found && !found.length && <li className="note">No coin paired with ETH matches that.</li>}</ul>
+      {found && !found.length && <li className="note">Nothing on Pons matches that.</li>}</ul>
   </section>
 }
 
@@ -301,7 +301,7 @@ function Tank({ coins, span, hits, at, pick }: { coins: Coin[]; span: 6 | 24; hi
   const box = useRef<HTMLDivElement>(null), els = useRef(new Map<string, HTMLElement>()), bodies = useRef(new Map<string, Body>()), [dim, setDim] = useState({ w: 0, h: 0 }), nudged = useRef(new Set<string>())
   useEffect(() => { const o = new ResizeObserver(([e]) => setDim({ w: e.contentRect.width, h: e.contentRect.height })); o.observe(box.current!); return () => o.disconnect() }, [])
   const shown = useMemo(() => {
-    const v = (c: Coin) => (span === 6 ? c.volume6hUsd : c.volume24hUsd) || 0, all = coins.filter(c => !isFake(c)).sort((x, y) => v(y) - v(x)), most = dim.w < 560 ? 9 : dim.w < 860 ? 13 : 17
+    const v = (c: Coin) => (span === 6 ? c.volume6hUsd : c.volume24hUsd) || 0, all = coins.filter(c => !isFake(c) && c.pair == null).sort((x, y) => v(y) - v(x)), most = dim.w < 560 ? 9 : dim.w < 860 ? 13 : 17
     const top = all.slice(0, most), us = all.find(isOurs); if (us && !top.includes(us)) top[top.length - 1] = us
     return top.map(c => ({ c, v: v(c) }))
   }, [coins, span, dim.w])
@@ -327,18 +327,29 @@ function Tank({ coins, span, hits, at, pick }: { coins: Coin[]; span: 6 | 24; hi
     }
     for (const [, b] of bs) { b.x = Math.max(b.r + 8, Math.min(w - b.r - 8, b.x)); b.y = Math.min(h - b.r - 8, b.y); if (b.y < b.r + 6) b.y += (b.r + 6 - b.y) * .08 }
   }
-  const paint = () => { for (const [a, b] of bodies.current) { const e = els.current.get(a); if (!e) continue; e.style.transform = `translate(${(b.x - b.r).toFixed(2)}px,${(b.y - b.r).toFixed(2)}px)`; const r = b.r.toFixed(1); if (e.dataset.r !== r) { e.dataset.r = r; e.style.setProperty('--r', r + 'px') } } }
+  const spot = (b: Body) => `translate(${b.x.toFixed(1)}px,${b.y.toFixed(1)}px) translate(-50%,-50%)`
+  const sizes = () => { for (const [a, b] of bodies.current) { const e = els.current.get(a), r = b.r.toFixed(1); if (e && e.dataset.r !== r) { e.dataset.r = r; e.style.setProperty('--r', r + 'px') } } }
+  const place = () => { sizes(); for (const [a, b] of bodies.current) { const e = els.current.get(a); if (e) e.style.transform = spot(b) } }
   const ready = dim.w > 0 && shown.length > 0
+  // The next 0.6 seconds of floating are worked out in one go and handed to the graphics chip, so the page itself has nothing to do in between.
   useEffect(() => {
     if (!ready) return
     if (!bodies.current.size) for (let i = 0; i < 700; i++) step(i * 16, 1)
-    paint(); if (still()) return
-    let id = 0, last = 0; const f = (t: number) => { id = requestAnimationFrame(f); if (t - last < 15) return; last = t; step(t); paint() }; id = requestAnimationFrame(f); return () => cancelAnimationFrame(id)
+    place(); if (still()) return
+    const LEN = 600, STEPS = 36; let id: ReturnType<typeof setTimeout>, next = 0, clock = 0
+    const ahead = () => {
+      const now = Number(document.timeline.currentTime ?? 0); if (next < now) next = now + 20
+      const path = new Map<string, string[]>(); for (const [a, b] of bodies.current) path.set(a, [spot(b)])
+      if (!document.hidden) { for (let i = 1; i <= STEPS; i++) { step(clock += 16.7); if (i % 6 === 0) for (const [a, b] of bodies.current) { const p = path.get(a); if (p) p.push(spot(b)); else path.set(a, [spot(b)]) } }
+        sizes(); for (const [a, p] of path) { const e = els.current.get(a); if (!e || !bodies.current.has(a)) continue; e.style.transform = p[p.length - 1]; const an = e.animate({ transform: p }, { duration: LEN, fill: 'both' }); an.startTime = next } }
+      next += LEN; id = setTimeout(ahead, Math.max(60, next - Number(document.timeline.currentTime ?? 0) - 120))
+    }
+    ahead(); return () => clearTimeout(id)
   }, [ready])
-  useEffect(() => { if (ready && still()) { for (let i = 0; i < 400; i++) step(0, 1); paint() } }, [size])
+  useEffect(() => { if (ready && still()) { for (let i = 0; i < 400; i++) step(0, 1); place() } }, [size])
   useEffect(() => { for (const x of hits) { if (nudged.current.has(x.id)) continue; nudged.current.add(x.id); const b = bodies.current.get(x.a); if (b) b.vy += x.buy ? -1.5 : 1.5 } if (nudged.current.size > 500) nudged.current = new Set(hits.map(x => x.id)) }, [hits])
   return <div className="t-sea" ref={box}>{dim.w > 0 && shown.map(({ c, v }) => { const mine = hits.filter(x => x.a === c.address).slice(-2), up = (c.change24hPct ?? 0) >= 0
-    return <button key={c.address} ref={e => { if (e) els.current.set(c.address, e); else els.current.delete(c.address) }} className={`bub ${up ? 'up' : 'down'}`} aria-pressed={!!at && same(at, c.address)} title={`${c.name}: ${usd(v)} traded in ${span} hours`}
+    return <button key={c.address} ref={e => { if (e) { els.current.set(c.address, e); if (!e.style.transform) e.style.transform = 'translate(-999px,0)' } else els.current.delete(c.address) }} className={`bub ${up ? 'up' : 'down'}${mine.length ? ' hot' : ''}`} aria-pressed={!!at && same(at, c.address)} title={`${c.name}: ${usd(v)} traded in ${span} hours`}
       aria-label={`${c.symbol}, ${usd(v)} traded in ${span} hours, ${(c.change24hPct ?? 0).toFixed(1)}% today`} style={{ '--f': Math.min(.25, 2.2 / Math.max(4, c.symbol.length)) } as React.CSSProperties} onClick={() => pick(c)}>
       {mine.map(x => <i key={x.id} className={x.buy ? 'rip b' : 'rip s'} />)}<Pic c={c} /><b>{c.symbol}</b>{c.change24hPct != null && <em>{c.change24hPct >= 0 ? '+' : ''}{Math.abs(c.change24hPct) >= 100 ? c.change24hPct.toFixed(0) : c.change24hPct.toFixed(1)}%</em>}
       {mine.map(x => <strong key={x.id} className={x.buy ? 'mp b' : 'mp s'}>{x.buy ? '+' : '−'}{cash(x.usd)}</strong>)}</button> })}</div>
@@ -358,7 +369,7 @@ function Pulse({ pick, open }: { pick: (c: Coin) => void; open: () => void }) {
     void f(); const t = setInterval(f, 10_000), u = setInterval(() => tick(x => x + 1), 1000); return () => { live = false; clearInterval(t); clearInterval(u) }
   }, [])
   // Every trade in the coins on screen, read from the chain itself every two seconds and let out one after another.
-  const known = useMemo(() => new Map([...fresh, ...coins].filter(c => !isFake(c)).map(c => [c.address.toLowerCase(), c])), [coins, fresh]), ref = useRef(known); ref.current = known
+  const known = useMemo(() => new Map([...fresh, ...coins].filter(c => !isFake(c) && c.pair == null).map(c => [c.address.toLowerCase(), c])), [coins, fresh]), ref = useRef(known); ref.current = known
   const some = known.size > 0
   useEffect(() => {
     if (!some) return
@@ -494,6 +505,7 @@ function Trade({ coin }: { coin: Coin }) {
   const act = (label: string, f: () => Promise<Moved>, side: boolean) => { const entry = s.entry(coin.address); setDoing(label); return a.go(() => f().then(m => { setV(''); setWin({ buy: side, coin, ...m, pct: !side && entry && m.paid > 0n ? (Number(m.got) / (Number(m.paid) * entry) - 1) * 100 : null }) }), '').finally(() => setDoing('')) }
   const oneTap = (x: string) => act(x, () => store.quick(coin, toWei(x)), true)
   const Eth = <span className="tok"><i className="e"><EthMark /></i>ETH</span>, Tok = <span className="tok"><Pic c={coin} /><u>{coin.symbol}</u></span>
+  if (coin.pair != null && !win) return <div className="trade swap card watch"><Pic c={coin} /><h2>Watch only, for now</h2><p>{coin.pair && coin.pair !== 'ETH' ? <>{coin.symbol} trades against {coin.pair}. Sorien trades coins paired with ETH today.</> : <>{coin.symbol} is in an older Pons pool. Sorien trades the current ones today.</>}</p><p className="note">Its price, chart and trades are live here.</p><a className="go" href={`https://ponsfamily.com/launchpad/${coin.address}`} target="_blank" rel="noreferrer">Open on Pons</a></div>
   if (win) return <div className="trade swap card won"><Landed win={win} close={() => setWin(null)} plan={() => { if (!same(win.coin.address, coin.address)) { store.coin = win.coin; store.bump() } setWin(null); setBuy(false); setTimeout(() => setMode('plan'), 0) }} /></div>
   return <div className={buy ? 'trade swap card' : 'trade swap card selling'}>
     {s.bags.length > 1 && <div className="from" role="group" aria-label="Trade from">{s.bags.map(b => <button key={b.n} aria-pressed={b.n === s.bag} onClick={() => store.useBag(b.n)}><i data-n={b.n % 5} aria-hidden="true" />{b.name}</button>)}</div>}
@@ -840,11 +852,11 @@ function Terminal() {
   }, [s.seed])
   useEffect(() => { theme.apply(mode); return () => theme.apply('light') }, [mode])
   // On a wide screen the coin list can fill the page. Picking a coin slides it back to its column and shows the chart.
-  const mainRef = useRef<HTMLElement>(null), desk = useMedia('(min-width:1181px)'), [open, setOpen] = useState(() => { if (store.linked) { store.linked = null; return false } try { return localStorage.getItem('sorien.wide') !== '0' } catch { return true } }), wide = open && desk && view === 'terminal'
+  const mainRef = useRef<HTMLElement>(null), desk = useMedia('(min-width:1181px)'), [open, setOpen] = useState(false), wide = open && desk && view === 'terminal'
   const widen = (w: boolean) => {
     const el = mainRef.current, col = el?.querySelector<HTMLElement>('.coins')
     if (el && col && desk) { el.style.setProperty('--cw', `${col.offsetWidth}px`); el.dataset.anim = w ? 'grow' : 'shrink'; setTimeout(() => { delete el.dataset.anim }, 650) }
-    setOpen(w); try { localStorage.setItem('sorien.wide', w ? '1' : '0') } catch { /* private mode */ }
+    setOpen(w)
   }
   useEffect(() => { const f = (e: KeyboardEvent) => { if (e.key === 'Escape' && desk && view === 'terminal' && !open && !/INPUT|TEXTAREA|SELECT/.test((e.target as HTMLElement).tagName)) widen(true) }; addEventListener('keydown', f); return () => removeEventListener('keydown', f) })
   return <div className={stream ? 'app stream' : 'app'}>

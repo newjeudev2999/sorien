@@ -5,7 +5,7 @@ import '@fontsource-variable/geist'
 import '@fontsource-variable/geist-mono'
 import './styles.css'
 import { Landing } from './Landing'
-import { ALPHA, APP_URL, HOME_URL, MAIN } from './site'
+import { ALPHA, APP_URL, HOME_URL, MAIN, TOKEN } from './site'
 
 // The trading screen, the proofs and the chain code live in their own file. The landing page never waits for them.
 const load = () => import('./App'), Terminal = lazy(load)
@@ -15,7 +15,7 @@ const cross = () => { if (MAIN && location.hash === '#app') location.replace(APP
 cross()
 function view() { return /^\/sori\/?$/.test(location.pathname) ? 'sori' : location.hash === '#docs' ? 'docs' : ALPHA || (!MAIN && (location.hash === '#app' || (hasAccount() && !location.hash))) ? 'app' : 'home' }
 // Someone heading straight for the terminal needs the coin list first. It is asked for now, while the rest of the app is still downloading.
-if (view() === 'app') { (globalThis as { __early?: unknown }).__early = { cfg: fetch('/config.json').then(r => r.json()), coins: fetch('/api/tokens?sort=trending&limit=100') }; void load() }
+if (view() === 'app') { (globalThis as { __early?: unknown }).__early = { cfg: fetch('/config.json').then(r => r.json()), coins: fetch('/api/tokens?sort=trending&limit=100'), ours: TOKEN.ca ? fetch(`/api/tokens?addresses=${TOKEN.ca}`) : null }; void load() }
 const Docs = lazy(() => import('./Docs')), Sori = lazy(() => import('./Sori'))
 
 function Root() {

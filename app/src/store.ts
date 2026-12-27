@@ -10,7 +10,7 @@ import { Chain, balances, gateAbi, type Contracts } from './zk/chain'
 import { ETH, complete, depositBlinding, depositPartial, deriveAccount, encryptNote, nullifierOf, parseAddress, partialOf, toAddress, type Note, type Signer, type View } from './zk/core'
 import { pickNotes, prove, type Action, type Prover } from './zk/prove'
 
-export type Coin = { creator?: string; liquiditySealed?: boolean; volume1hUsd?: number; volume6hUsd?: number; traders1h?: number; swaps?: number; supply?: string; burned?: string; launchedAt?: number; liquidityUsd?: number; graduation?: { stage: string; progressBps: number }; address: Hex; name: string; symbol: string; imageUrl: string | null; priceUsd: number; price: string; marketCapUsd: number; volume24hUsd: number; change24hPct: number | null; holders?: number; quote: { native: boolean; usd: number } }
+export type Coin = { /** What it trades against, when that isn't an ETH pool the vault can use. Such a coin can be watched but not traded. */ pair?: string; pool?: string; creator?: string; liquiditySealed?: boolean; volume1hUsd?: number; volume6hUsd?: number; traders1h?: number; swaps?: number; supply?: string; burned?: string; launchedAt?: number; liquidityUsd?: number; graduation?: { stage: string; progressBps: number }; address: Hex; name: string; symbol: string; imageUrl: string | null; priceUsd: number; price: string; marketCapUsd: number; volume24hUsd: number; change24hPct: number | null; holders?: number; quote: { native: boolean; usd: number } }
 export type Trade = { id: number; t: number; txHash: string; sender: string; isBuy: boolean; quoteAmount: string; tokenAmount: string; price: string; block?: number }
 export type Holder = { address: string; balance: string; pct: number; isCreator: boolean }
 export type Candle = { t: number; open: string; high: string; low: string; close: string }
@@ -98,8 +98,9 @@ class Store {
     const chain = defineChain({ id: this.cfg.chainId, name: 'Robinhood Chain', nativeCurrency: { name: 'ETH', symbol: 'ETH', decimals: 18 }, rpcUrls: { default: { http: [this.cfg.rpc] } } })
     this.pub = createPublicClient({ chain, transport: http(this.cfg.rpc, { batch: true, retryCount: 4, retryDelay: 250, timeout: 15_000 }) }) as PublicClient
     if (this.cfg.contracts) this.chain = new Chain(this.pub, this.cfg.contracts, this.cfg.chainId)
-    this.loadBags(); this.bump(); void this.loadCoins(); void this.refresh(); void this.loadOurs()
-    if (this.linked) void this.byAddress([this.linked]).then(([c]) => { if (c) { this.coin = c; this.bump() } })
+    this.loadBags(); this.bump(); void this.loadCoins(); void this.refresh()
+    // The terminal opens on $SORI, unless a link named another coin.
+    const first = this.linked; void (first ? this.byAddress([first]) : Promise.resolve([] as Coin[])).then(([c]) => { if (c && !this.coin) this.coin = c; return this.loadOurs() }).then(() => { this.coin ??= this.ours ?? this.coins[0] ?? null; this.settled = true; this.bump() })
     setInterval(() => { if (!document.hidden) void this.loadOurs() }, 15_000)
     setInterval(() => { if (!document.hidden) void this.loadCoins() }, 20_000); setInterval(() => void this.refresh(), 8_000); setInterval(() => void this.agent(), 12_000); setInterval(() => void this.quietTick(), 2_000)
     try { new Worker(new URL('./tick.ts', import.meta.url), { type: 'module' }).onmessage = () => { void this.exitTick(); void this.quietTick() } } catch { setInterval(() => void this.exitTick(), 4_000) }
@@ -109,11 +110,12 @@ class Store {
   private direct?: ReturnType<typeof createMarket>
   /** Reads market data from this site's own feed. If the feed is busy or down, the same data is read straight from its sources on this device, so lists and charts keep working. */
   private async feed(path: string): Promise<{ ok: boolean; json: () => Promise<any> }> {
-    const early = (globalThis as { __early?: { coins?: Promise<Response> | null } }).__early
+    const early = (globalThis as { __early?: { coins?: Promise<Response> | null; ours?: Promise<Response> | null } }).__early
+    if (early?.ours && path === `/tokens?addresses=${TOKEN.ca}`) { const p = early.ours; early.ours = null; try { const r = await p; if (r.ok) return r } catch { /* ask again below */ } }
     if (early?.coins && path === '/tokens?sort=trending&limit=100') { const p = early.coins; early.coins = null; try { const r = await p; if (r.ok) return r } catch { /* ask again below */ } }
     try { const r = await fetch(`${this.api}/api${path}`); if (r.ok || (r.status < 500 && r.status !== 429)) return r } catch { /* fall through to the sources */ }
     const { manager, launchHook } = this.cfg ?? {}; if (!manager || !launchHook) return { ok: false, json: async () => ({}) }
-    this.direct ??= createMarket({ manager, launchHook })
+    this.direct ??= createMarket({ manager, launchHook, rpc: this.cfg.rpc })
     const u = new URL(path, 'http://x'), hit = await this.direct(u.pathname, u.searchParams).catch(() => null)
     return { ok: hit?.status === 200, json: async () => hit?.body ?? {} }
   }
@@ -132,10 +134,11 @@ class Store {
       // Keep whatever pages were already scrolled in; the first page is the one that moves.
       const rest = this.coins.slice(this.head).filter(c => !native.some(n => same(n.address, c.address)))
       this.head = native.length; this.coins = this.inOrder([...native, ...rest]); this.pages = Number((j as { pages?: number }).pages ?? 1); this.more = this.page < this.pages
-      const cur = this.coin && this.coins.find(c => same(c.address, this.coin!.address)); if (cur) this.coin = cur; else if (!this.coin) this.coin = native[0] ?? null
+      const cur = this.coin && this.coins.find(c => same(c.address, this.coin!.address)); if (cur) this.coin = cur; else if (!this.coin && this.settled) this.coin = native[0] ?? null
     } catch { this.coinsError = 'Prices are not loading. Retrying.' }
     this.bump(); return this.coins
   }
+  private settled = false
   private async loadOurs() { if (!TOKEN.ca) return; const [c] = await this.byAddress([TOKEN.ca]); if (c) { this.ours = c; if (this.coin && isOurs(this.coin)) this.coin = c; this.bump() } }
   /** Pages are read at different moments, so the joined list is put back in order. */
   private inOrder(xs: Coin[]) { return this.sort === 'trending' ? xs.sort(hottest) : this.sort === 'volume' ? xs.sort((x, y) => y.volume24hUsd - x.volume24hUsd) : xs }

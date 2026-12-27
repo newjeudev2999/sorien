@@ -7,10 +7,13 @@ import { startHashWall } from './hashwall'
 
 const still = typeof matchMedia !== 'undefined' && matchMedia('(prefers-reduced-motion: reduce)').matches
 const eth = (x?: bigint) => (x == null ? '…' : (Number(x) / 1e18).toLocaleString(undefined, { maximumFractionDigits: 2 }))
+/** One read of the relayer, shared by everything on the page. */
+let asked: Promise<{ cap: string; nextFerry: number }> | undefined
+const info = () => (asked ??= fetch('/api/info').then(r => r.json()).catch(e => { asked = undefined; throw e }))
 /** The vault limit, read straight from the relayer. The trading code isn't loaded on this page. */
 function useCap() {
   const [cap, set] = useState<bigint>()
-  useEffect(() => { fetch('/api/info').then(r => r.json()).then(j => set(BigInt(String(j.cap).replace(/n$/, '')))).catch(() => {}) }, [])
+  useEffect(() => { info().then(j => set(BigInt(String(j.cap).replace(/n$/, '')))).catch(() => {}) }, [])
   return cap
 }
 
@@ -67,7 +70,7 @@ function End() {
 /** When the next ferry leaves, read from the relayer and counted down here. */
 function useFerry() {
   const [at, set] = useState<number>(), [now, tick] = useState(Date.now())
-  useEffect(() => { fetch('/api/info').then(r => r.json()).then(j => set(Number(j.nextFerry) || undefined)).catch(() => {}); const t = setInterval(() => tick(Date.now()), 1000); return () => clearInterval(t) }, [])
+  useEffect(() => { info().then(j => set(Number(j.nextFerry) || undefined)).catch(() => {}); const t = setInterval(() => tick(Date.now()), 1000); return () => clearInterval(t) }, [])
   if (!at) return '00:00'
   const s = Math.max(0, Math.round((at - now) / 1000)) % 3600
   return `${String(Math.floor(s / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`
