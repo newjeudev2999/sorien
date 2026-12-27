@@ -66,13 +66,13 @@ function useFerry() {
   return `${String(Math.floor(s / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`
 }
 
-/** The three moves, one painting each. */
+/** The three moves, one painting each. The one you point at opens wider. */
 function How() {
   const clock = useFerry()
   return <section id="how" className="pm">
     <h2><L>Three moves.</L><L>None of them point back to you.</L></h2>
     <div>
-      <article className="pc pc-in"><img src={inArt} alt="A gloved hand dropping a coin into a vault slot" loading="lazy" decoding="async" /><h3>In</h3><p>One-time address.<br />Fixed sizes.</p></article>
+      <article className="pc pc-in"><img src={inArt} alt="A gloved hand dropping a coin into a vault slot" loading="lazy" decoding="async" /><h3>In</h3><p>One-time address. Fixed sizes.</p></article>
       <article className="pc pc-inside"><img src={insideArt} alt="A crowd of people who all look the same, in front of a vault" loading="lazy" decoding="async" /><h3>Inside</h3><p>The chain sees a vault. Never you.</p></article>
       <article className="pc pc-out"><img src={outArt} alt="Three people leaving together on one boat" loading="lazy" decoding="async" /><h3>Out</h3><p>Everyone leaves together.</p>{clock && <span className="boat-in">Next boat <b>{clock}</b></span>}</article>
     </div>
