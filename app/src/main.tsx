@@ -1,10 +1,12 @@
 import { lazy, Suspense, useEffect, useState } from 'react'
 import { createRoot } from 'react-dom/client'
+import { flushSync } from 'react-dom'
 import '@fontsource-variable/funnel-display'
 import '@fontsource-variable/geist'
 import '@fontsource-variable/geist-mono'
 import './styles.css'
 import { Landing } from './Landing'
+import { Door } from './Door'
 import { ALPHA, APP_URL, HOME_URL, MAIN, TOKEN } from './site'
 
 // The trading screen, the proofs and the chain code live in their own file. The landing page never waits for them.
@@ -18,6 +20,12 @@ function view() { return /^\/sori\/?$/.test(location.pathname) ? 'sori' : locati
 if (view() === 'app') { (globalThis as { __early?: unknown }).__early = { cfg: fetch('/config.json').then(r => r.json()), coins: fetch('/api/tokens?sort=trending&limit=100'), ours: TOKEN.ca ? fetch(`/api/tokens?addresses=${TOKEN.ca}`) : null }; void load() }
 const Docs = lazy(() => import('./Docs')), Sori = lazy(() => import('./Sori'))
 
+const signedIn = () => { try { return !!sessionStorage.getItem('sorien.session') } catch { return false } }
+/** The door while the terminal downloads. A tap on it is remembered and carried out the moment it can be. */
+function Waiting() {
+  const [busy, set] = useState<'' | 'new' | 'in'>('')
+  return <Door back={hasAccount()} busy={busy} go={kind => { (globalThis as { __knock?: unknown }).__knock = { kind, at: Date.now() }; set(kind) }} />
+}
 function Root() {
   const [at, set] = useState(view), app = at === 'app'
   useEffect(() => { const f = () => { cross(); set(view()) }; addEventListener('hashchange', f); return () => removeEventListener('hashchange', f) }, [])
@@ -26,6 +34,7 @@ function Root() {
   useEffect(() => { if (app || MAIN) return; const t = setTimeout(() => void load(), 2500); return () => clearTimeout(t) }, [app])
   if (at === 'docs') return <Suspense fallback={<div className="booting" />}><Docs /></Suspense>
   if (at === 'sori') return <Suspense fallback={<div className="booting" />}><Sori /></Suspense>
-  return app ? <Suspense fallback={<div className="booting" aria-label="Entering Sorien" />}><Terminal /></Suspense> : <Landing />
+  return app ? <Suspense fallback={signedIn() ? <div className="booting" aria-label="Entering Sorien" /> : <Waiting />}><Terminal /></Suspense> : <Landing />
 }
-createRoot(document.getElementById('root')!).render(<Root />)
+flushSync(() => createRoot(document.getElementById('root')!).render(<Root />))
+document.documentElement.classList.remove('elsewhere', 'known')

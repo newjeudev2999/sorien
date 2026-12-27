@@ -554,17 +554,11 @@ html:not(.dark):not(.midnight) .w-chain i{background:var(--line2)}html:not(.dark
 }
 @media(prefers-reduced-motion:reduce){.app .spot{transition:none}.app .spot:hover:not(:disabled){transform:none}}
 
-/* The door: the sign-in card on the same ink stage as the landing page. The terminal is not on the page behind it. */
-.door{position:relative;min-height:100dvh;overflow:hidden;background:#1a0f14;display:grid;place-items:center;padding:5.5rem 1.1rem 2rem}
-.door>.brand{position:absolute;left:1.4rem;top:1.3rem;z-index:2;color:#f0e9ec}
-.door-mark{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);opacity:.09;pointer-events:none;max-width:none}
-.door-card{position:relative;z-index:1;width:min(27rem,100%);background:#fff;color:#1a0f14;border-radius:30px;padding:2.1rem 2rem 1.9rem}
 
 /* While the terminal is in alpha: the hero says so, with the way in under it. */
 .sealed .cta.soon{flex-direction:column;align-items:flex-end;gap:.9rem}.soon p{margin:0;font-family:var(--display);font-weight:600;font-size:clamp(1.7rem,2.6vw,2.5rem);letter-spacing:-.04em;line-height:1;color:#f0e9ec}
 a.go,.docs a.go{display:inline-flex;align-items:center;justify-content:center;text-decoration:none;border-radius:999px;transition:background .15s,transform .15s}a.go:active{transform:scale(.98)}a.go:hover{background:var(--pink2)}.top nav a.go,.top nav a.go:hover{display:inline-flex!important;color:#1a0f14;font-weight:740}
 @media(max-width:900px){.sealed .cta.soon{align-items:flex-start}}
-.door-note{margin:1.1rem 0 0;padding-top:1rem;border-top:1px solid #ebe6e8;font-size:.86rem;color:#6f5f67}
 
 /* Smoothness: rows off screen are not drawn, long lists scroll on their own layer, and the menu bar is solid so nothing is blurred on every scroll. */
 .coins li{content-visibility:auto;contain-intrinsic-size:auto 4.2rem}.coins li.note,.coins li.more{content-visibility:visible}
@@ -878,3 +872,36 @@ html.midnight .app{--glass:#080c17;--paper:#0f1424}html.midnight .app .side>:is(
 @property --r{syntax:'<length>';inherits:true;initial-value:40px}.bub{transition:--r .6s linear;contain:layout style}.t-water svg{will-change:transform}
 @media(min-width:821px){.center>.facts{border-radius:28px!important;margin-bottom:12px}html:not(.dark):not(.midnight) .app{background-attachment:scroll}}
 .tagged.view{background:var(--blush);color:var(--ink)}.trade.watch{display:grid;justify-items:center;gap:.8rem;text-align:center;padding:2rem 1.6rem}.trade.watch .pic{width:4.6rem;height:4.6rem}.trade.watch h2{margin:.3rem 0 0;font-size:1.6rem}.trade.watch p{margin:0;max-width:30ch;line-height:1.45}.trade.watch .go{width:100%;margin-top:.5rem;box-sizing:border-box}
+
+/* The door: a painted fingerprint you walk through */
+.elsewhere #root{visibility:hidden}.known .door main{visibility:hidden}
+.door{position:relative;min-height:100dvh;overflow:hidden;background:#fbb9cb;color:#1a0f14;font-family:'Sorien Text',system-ui,sans-serif;--iw:max(100vw,177.78dvh)}
+.door-art{position:absolute;bottom:0;left:max(calc(100vw - var(--iw)),calc(30rem - var(--iw)*.42));width:var(--iw);aspect-ratio:16/9;transform-origin:76.6% 74%}.door-art img{display:block;width:100%;height:100%;object-fit:cover}
+.door-art i{position:absolute;left:76.6%;top:72%;width:26%;aspect-ratio:1;transform:translate(-50%,-50%);border-radius:50%;background:radial-gradient(circle,rgba(255,255,255,.75),rgba(255,255,255,0) 62%);animation:dglow 5s ease-in-out infinite}@keyframes dglow{0%,100%{opacity:.25}50%{opacity:.8}}
+.door>.brand{position:absolute;left:clamp(1.2rem,4.4vw,4rem);top:2.1rem;z-index:2;display:flex;align-items:center;gap:.75rem;color:#1a0f14}
+.door main{position:relative;z-index:1;display:flex;flex-direction:column;align-items:flex-start;justify-content:center;min-height:100dvh;box-sizing:border-box;padding:6rem clamp(1.2rem,4.4vw,4rem) 6rem;width:29rem;max-width:100%}
+.door h1{margin:0;font-family:var(--display);font-weight:640;font-size:clamp(3.6rem,6.3vw,6rem);line-height:.98;letter-spacing:-.05em}.door main>p:not(.note){margin:1.5rem 0 2.1rem;font-size:1.28rem;line-height:1.42;font-weight:560;color:#3a1a28;max-width:24rem}
+.door .go{width:100%;height:4.2rem;display:flex;align-items:center;justify-content:center;gap:.75rem;padding:0 1.5rem;border-radius:99px;background:#1a0f14;color:#fff;font-size:1.22rem;font-weight:700;transition:transform .2s,background .2s}.door .go:hover:not(:disabled){background:#33141f}.door .go:active{transform:scale(.98)}.door .go:disabled{opacity:1;background:#33141f;color:#fbd3e0}
+.door .go svg{width:1.7rem;fill:none;stroke:#f78db1;stroke-width:2;stroke-linecap:round}.door .quiet{width:100%;height:auto;margin-top:1.1rem;padding:.6rem;background:none;color:#1a0f14;font-size:1.05rem;font-weight:680;text-align:center;text-decoration:none}.door .quiet:hover:not(:disabled){text-decoration:underline;text-underline-offset:4px}
+.door main .note{margin:1rem 0 0;width:100%;box-sizing:border-box}.door-note{position:absolute;z-index:1;left:clamp(1.2rem,4.4vw,4rem);right:1.2rem;bottom:1.9rem;margin:0;font-size:.98rem;font-weight:580;color:#5a2a40}
+.door.opening{position:fixed;inset:0;z-index:80;pointer-events:none;animation:dfade .95s ease-in both}.door.opening .door-art{animation:dwalk .95s cubic-bezier(.6,0,.9,.4) both}.door.opening :is(main,.brand,.door-note){animation:dgone .25s both}.door.opening .door-art i{animation:none;opacity:1}
+@keyframes dwalk{to{transform:scale(9)}}@keyframes dfade{0%,62%{opacity:1}to{opacity:0}}@keyframes dgone{to{opacity:0}}
+@media(max-width:900px){.door{display:flex;flex-direction:column;background:#ffdfe8}.door-art{position:relative;left:auto;bottom:auto;width:100%;height:46dvh;aspect-ratio:auto;flex:none;transform-origin:50% 74%;-webkit-mask-image:linear-gradient(#000 86%,transparent)}.door-art img{object-position:50% 100%}.door-art i{left:50%;width:60%}.door>.brand{top:1.2rem}
+  .door main{min-height:0;flex:1;width:100%;padding:.6rem 1.4rem 1rem;justify-content:flex-start}.door h1{font-size:clamp(3rem,14vw,4rem)}.door main>p:not(.note){margin:.9rem 0 1.3rem;font-size:1.1rem}.door .go{height:3.7rem}.door .quiet{margin-top:.5rem}.door-note{position:static;padding:0 1.4rem 1.4rem;font-size:.86rem}}
+@media(prefers-reduced-motion:reduce){.door-art i,.door.opening .door-art{animation:none}}
+/* Landing: the three moves as paintings */
+.m .hero .ln>i{transform:none;transition:none}
+.pm{padding:clamp(4rem,8vw,7rem) clamp(.6rem,1.9vw,1.75rem) 0}.pm>h2{padding:0 clamp(.6rem,2vw,1.6rem);margin-bottom:clamp(2rem,4vw,3.4rem)}.pm>div{display:grid;grid-template-columns:1fr 1fr;gap:clamp(.7rem,1.3vw,1.2rem)}
+.pc{position:relative;overflow:hidden;border-radius:clamp(26px,2.7vw,42px);background:#f98faf;isolation:isolate;color:#1a0f14}.pc img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;z-index:-1;transition:transform 1.8s cubic-bezier(.16,1,.3,1)}.m .pc img{transform:scale(1.1)}.m .pc.lit img{transform:none}
+.pc h3{position:absolute;margin:0;left:clamp(1.3rem,3.1vw,2.9rem);font-family:var(--display);font-weight:640;font-size:clamp(4rem,8vw,7.6rem);line-height:.8;letter-spacing:-.06em}.pc p{position:absolute;margin:0;left:clamp(1.4rem,3.3vw,3.1rem);font-size:clamp(1.1rem,1.75vw,1.6rem);font-weight:640;line-height:1.3}
+.pc-in{grid-column:1/3;aspect-ratio:2/1}.pc-in img{object-position:0 0}.pc-in h3{top:clamp(1.5rem,3.6vw,3.3rem)}.pc-in p{top:clamp(1.3rem,3.7vw,3.5rem);left:clamp(8rem,14vw,13.4rem)}
+.pc-inside,.pc-out{aspect-ratio:1/.86}.pc-inside{background:#3e1729;color:#fff4f7}.pc-inside::after{content:'';position:absolute;inset:55% 0 0;z-index:-1;background:linear-gradient(transparent,rgba(26,15,20,.85))}.pc-inside img{object-position:50% 30%}.pc-inside h3{bottom:clamp(4.2rem,6.6vw,6.2rem)}.pc-inside p{bottom:clamp(1.4rem,2.6vw,2.4rem)}
+.pc-out h3{top:clamp(1.6rem,3.4vw,3.1rem)}.pc-out p{top:clamp(5.8rem,11vw,10.4rem)}.boat-in{position:absolute;right:clamp(1rem,2vw,1.8rem);bottom:clamp(1rem,2vw,1.8rem);padding:.7rem 1.2rem;border-radius:99px;background:#1a0f14;color:#fbd3e0;font-weight:640;font-size:1.1rem}.boat-in b{margin-left:.35rem;color:#f78db1;font-variant-numeric:tabular-nums}
+.pq{position:relative;overflow:hidden;isolation:isolate;margin:clamp(.7rem,1.3vw,1.2rem) clamp(.6rem,1.9vw,1.75rem) 0;border-radius:clamp(26px,2.7vw,42px);background:#1a0f14;color:#fff4f7;padding:clamp(2.6rem,6.4vw,6rem) clamp(1.4rem,4.6vw,4.4rem);display:grid;grid-template-columns:1.15fr 1fr;gap:clamp(2rem,5vw,5rem);align-items:end}.pq h2{color:#fff4f7}
+.pq pre{position:absolute;inset:0;z-index:-1;margin:0;overflow:hidden;font:600 .9rem/1.35 'Geist Mono Variable',ui-monospace,monospace;color:#f78db1;opacity:.17;white-space:pre-wrap;word-break:break-all;-webkit-mask-image:linear-gradient(215deg,#000,transparent 72%);mask-image:linear-gradient(215deg,#000,transparent 72%)}
+.pq .nones{display:block;margin:0}.pq .nones li{padding:clamp(1rem,1.7vw,1.6rem) 0;font-family:inherit;font-size:clamp(1.1rem,1.75vw,1.6rem);font-weight:620;letter-spacing:-.01em;color:#fff4f7}.pq .nones li span{color:inherit}.pq .nones b{padding:0;background:none;box-shadow:none;color:#f78db1;font-size:1em}
+.end2{position:relative;overflow:hidden;isolation:isolate;height:min(100svh,72rem);min-height:44rem;background:#2a101c;color:#fff4f7}.end2 img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:60% 30%;z-index:-1}.end2 div{padding:clamp(3rem,7vw,6.6rem) clamp(1.2rem,4.6vw,4.4rem)}.end2 h2{color:#fff4f7}.end2 .go{margin-top:2.4rem;height:4.2rem;padding:0 2.4rem;font-size:1.25rem;background:#f78db1;color:#1a0f14}
+@media(max-width:900px){.pm>div{grid-template-columns:1fr}.pc-in{grid-column:auto}.pc,.pc-in,.pc-inside,.pc-out{aspect-ratio:1/1.12}.pc-in img{object-position:64% 50%}.pc-in p{left:1.4rem;top:auto;bottom:1.3rem}.pq{grid-template-columns:1fr;align-items:start}.end2{height:88svh;min-height:36rem}.end2 img{object-position:71% 50%}}
+.door-art i{mix-blend-mode:overlay}
+@media(max-width:900px){.door>.brand{left:1.1rem;top:1rem;padding:.35rem .9rem .35rem .4rem;border-radius:99px;background:#ffdfe8}.pc-in{color:#fff4f7}.pc-in h3{color:#1a0f14}.pc-in::after{content:'';position:absolute;inset:58% 0 0;z-index:-1;background:linear-gradient(transparent,rgba(26,15,20,.88))}}
+@media(max-width:900px) and (max-height:720px){.door-art{height:36dvh}.door h1{font-size:2.9rem}.door main>p:not(.note){margin:.6rem 0 1rem}}

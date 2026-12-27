@@ -14,9 +14,16 @@ writeFileSync(out + '/static/sori.html', swap.reduce((s, [a, b]) => { const n = 
 // Tell the browser what it will need before it has read any code: the fonts, the picture, and on the alpha address the trading app itself.
 const built = readdirSync(out + '/static/assets'), one = re => { const f = built.find(x => re.test(x)); if (!f) throw new Error('Missing from the build: ' + re); return '/assets/' + f }
 const font = re => `<link rel="preload" as="font" type="font/woff2" crossorigin href="${one(re)}">`, fonts = font(/^funnel-display-latin-wght/) + font(/^gabarito-latin-wght/)
-const page = readFileSync(out + '/static/index.html', 'utf8'), withHead = x => page.replace('</title>', '</title>' + x)
-writeFileSync(out + '/static/alpha.html', withHead(fonts + `<link rel="modulepreload" href="${one(/^App-.*\.js$/)}">`))
-writeFileSync(out + '/static/index.html', withHead(fonts + '<link rel="preload" as="image" href="/terminal.webp" media="(min-width:901px)" fetchpriority="high"><link rel="preload" as="image" href="/terminal-phone.webp" media="(max-width:900px)" fetchpriority="high">'))
+// Both first pages are drawn here, once, and sent as plain HTML with their styles inside, so there is something to see before any code runs.
+const tmp = at('.vercel/first.cjs')
+buildSync({ stdin: { contents: "import { renderToString as r } from 'react-dom/server'; import { Landing } from './Landing'; import { Door } from './Door'; process.stdout.write(process.env.PAGE === 'door' ? r(<Door back={false} go={() => {}} />) : r(<Landing />))", resolveDir: at('app/src'), loader: 'tsx' }, outfile: tmp, bundle: true, platform: 'node', format: 'cjs', jsx: 'automatic', define: { 'process.env.NODE_ENV': '"production"' }, loader: { '.webp': 'file' }, assetNames: 'first/[name]', nodePaths: [at('app/node_modules')], logLevel: 'error' })
+// The drawing step names pictures its own way. They are pointed back at the files the site really serves.
+const draw = (PAGE, host) => execSync(`node -e "globalThis.location={hostname:'${host}',hash:'',pathname:'/'};require('${tmp}')"`, { env: { ...process.env, PAGE }, maxBuffer: 1e8 }).toString().replace(/(?:\.\/)?first\/([\w-]+)\.webp/g, (_, n) => one(new RegExp(`^${n}-[\\w-]{8}\\.webp$`)))
+const css = readFileSync(out + '/static' + one(/^index-.*\.css$/), 'utf8').replace(/url\((?:\.\/)?(?=[\w-]+\.woff2)/g, 'url(/assets/')
+const page = readFileSync(out + '/static/index.html', 'utf8'), withHead = (x, html) => page.replace('</title>', () => '</title>' + x).replace(/<link rel="stylesheet"[^>]*>/, () => `<style>${css}</style>`).replace('<div id="root"></div>', () => `<div id="root">${html}</div>`)
+if (withHead('', 'x') === page || /rel="stylesheet"/.test(withHead('', 'x'))) throw new Error('The page shell changed')
+writeFileSync(out + '/static/alpha.html', withHead(fonts + `<link rel="preload" as="image" href="${one(/^door-(?!phone).*\.webp$/)}" media="(min-width:901px)" fetchpriority="high"><link rel="preload" as="image" href="${one(/^door-phone-.*\.webp$/)}" media="(max-width:900px)" fetchpriority="high"><link rel="modulepreload" href="${one(/^App-.*\.js$/)}">`, draw('door', 'alpha.sorien.xyz')))
+writeFileSync(out + '/static/index.html', withHead(fonts + '<link rel="preload" as="image" href="/terminal.webp" media="(min-width:901px)" fetchpriority="high"><link rel="preload" as="image" href="/terminal-phone.webp" media="(max-width:900px)" fetchpriority="high">', draw('home', 'sorien.xyz')))
 buildSync({ entryPoints: [at('relayer/vercel.ts')], outfile: fn + '/index.js', bundle: true, platform: 'node', format: 'cjs', footer: { js: 'module.exports = module.exports.default' }, target: 'node22', nodePaths: [at('app/node_modules')] })
 writeFileSync(fn + '/package.json', '{"type":"commonjs"}')
 writeFileSync(fn + '/.vc-config.json', JSON.stringify({ runtime: 'nodejs22.x', handler: 'index.js', launcherType: 'Nodejs', shouldAddHelpers: false, maxDuration: 300 }))

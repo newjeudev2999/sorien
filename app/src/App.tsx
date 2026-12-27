@@ -1,5 +1,6 @@
 import { HOME_URL } from './site'
 import { Seal, Wordmark } from './brand'
+import { Door } from './Door'
 import { memo, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import qrcode from 'qrcode-generator'
 import { createChart, ColorType, CrosshairMode, LineStyle, LineType, type ISeriesApi } from 'lightweight-charts'
@@ -802,20 +803,6 @@ function Account() {
   </div>
 }
 
-function Start() {
-  const s = useStore(), [err, setErr] = useState(''), [busy, setBusy] = useState(''), back = s.hasPasskey
-  const run = (kind: 'new' | 'in') => { setErr(''); setBusy(kind); (kind === 'new' ? store.createPasskey() : store.signIn()).then(() => tab('Trade')).catch(e => setErr((e as Error).message)).finally(() => setBusy('')) }
-  return <div className="stack start">
-    <span className="faceid" aria-hidden="true"><svg viewBox="0 0 48 48"><path d="M6 16V10a4 4 0 0 1 4-4h6M32 6h6a4 4 0 0 1 4 4v6M42 32v6a4 4 0 0 1-4 4h-6M16 42h-6a4 4 0 0 1-4-4v-6" /><path d="M17 19v3M31 19v3M24 19v8h-2M18 32c3.5 3 8.5 3 12 0" /></svg></span>
-    <h2>{back ? 'Welcome back.' : 'Your account is a passkey.'}</h2>
-    <p>{back ? 'Open your account with Face ID, your fingerprint or your device code.' : "No email, no seed phrase, no wallet to connect. Face ID or your fingerprint opens it, and your password manager keeps it on all your devices."}</p>
-    {!passkeysWork() && <p className="note bad">This browser has no passkeys. Try an up-to-date Safari, Chrome or Edge.</p>}
-    {back ? <><button className="go" disabled={!!busy} onClick={() => run('in')}>{busy === 'in' ? 'Waiting for your passkey' : 'Sign in with passkey'}</button><button className="quiet" disabled={!!busy} onClick={() => run('new')}>Make a new account instead</button></>
-      : <><button className="go" disabled={!!busy || !s.chain} onClick={() => run('new')}>{busy === 'new' ? 'Waiting for your passkey' : 'Create with passkey'}</button><button className="quiet" disabled={!!busy} onClick={() => run('in')}>I already have one</button></>}
-    {err && <p className="note bad" role="alert">{err}</p>}
-    {!s.chain && <p className="note">Private trading isn't open yet.</p>}
-  </div>
-}
 
 /** The vault at a glance, in the header: when the next ferry leaves, how full the vault is, and the fee. */
 
@@ -824,11 +811,19 @@ let tab: (t: (typeof TABS)[number]) => void = () => {}
 // Loaded only when someone opens the app, so the landing page stays light.
 void store.start()
 /** The door. Nothing of the terminal is drawn until someone is signed in, however they got here. Locking brings them back to it. */
-export default function Entry() { return useStore().seed ? <Terminal /> : <Door /> }
-function Door() {
-  return <div className="door"><Seal s={900} className="door-mark" aria-hidden="true" />
-    <a className="brand" href={HOME_URL} aria-label="Sorien home"><Seal s={32} /><Wordmark h={17} /></a>
-    <main className="door-card"><Start /><p className="door-note">This is an alpha. It's unfinished and unaudited, so start small.</p></main></div>
+/** The door stays a moment after you're through it, and you walk into the light. */
+export default function Entry() {
+  const inside = !!useStore().seed, [through, setThrough] = useState(inside)
+  useEffect(() => { if (!inside) { setThrough(false); return } const t = setTimeout(() => setThrough(true), 950); return () => clearTimeout(t) }, [inside])
+  return <>{inside && <Terminal />}{(!inside || !through) && <Enter opening={inside} />}</>
+}
+/** Signing in, behind the painted door. A tap made while this file was still downloading is carried out as soon as it can be. */
+function Enter({ opening }: { opening: boolean }) {
+  const s = useStore(), [err, setErr] = useState(''), [busy, setBusy] = useState<'' | 'new' | 'in'>('')
+  const run = (kind: 'new' | 'in') => { setErr(''); setBusy(kind); (kind === 'new' ? store.createPasskey() : store.signIn()).then(() => tab('Trade')).catch(e => setErr((e as Error).message)).finally(() => setBusy('')) }
+  useEffect(() => { const g = globalThis as { __knock?: { kind: 'new' | 'in'; at: number } }, k = g.__knock; if (k && Date.now() - k.at < 4000 && (k.kind === 'in' || s.chain)) { g.__knock = undefined; run(k.kind) } }, [!!s.chain])
+  const back = useRef(s.hasPasskey); if (!opening) back.current = s.hasPasskey // the words don't change while you walk through
+  return <Door back={back.current} busy={busy} off={!s.chain} opening={opening} go={run} notes={<>{!passkeysWork() && <p className="note bad">This browser has no passkeys. Try an up-to-date Safari, Chrome or Edge.</p>}{err && <p className="note bad" role="alert">{err}</p>}</>} />
 }
 /** Hides everything you own, for streams, screenshots and people behind you. It stays on until you turn it off. */
 const streamPref = local<boolean>('stream', false)
