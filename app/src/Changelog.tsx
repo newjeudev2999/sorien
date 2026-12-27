@@ -3,7 +3,10 @@ import { Seal, Wordmark } from './brand'
 
 /** What shipped, newest first. Only things that are live. */
 export const LOG: [day: string, title: string, items: string[]][] = [
-  ['2026-12-27', 'New landing, new way in, and every Pons coin in view', [
+  ['2026-12-27', 'Trade every Pons coin, stock pairs included', [
+    'A new vault trades every Pons coin, whether it is paired with ETH, with dollars, or with a stock like NVDA, COST or MSFT, and coins still on their launch curve too. You pay in ETH and get ETH back. The steps in between happen in one trade.',
+    'Deposits and withdrawals now go up to 0.5 ETH a piece.',
+    'Money in the first vault is safe. If you have some there, the terminal shows a button to take it out.',
     'The site is repainted: a new landing page and a new sign-in. The first page now arrives already drawn, so it opens much faster.',
     'Every coin ever launched on Pons can be found, by name or by contract address. New coins are read straight from the chain, so they show up as soon as they launch.',
     'The terminal is closed on phones while we fit it to small screens. Anyone with money inside can still get in.',
