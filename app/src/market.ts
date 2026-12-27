@@ -83,11 +83,20 @@ export function createMarket(cfg: MarketCfg, fetcher: typeof fetch = fetch, own?
   const elsewhere = async (a: string) => uniq(await pools(`${N}/tokens/${a}/pools?page=1`, 60).catch(() => [])).find(c => c.address === a)
   const rpc = async (calls: [string, string][]) => {
     const r = await fetcher(cfg.rpc!, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(calls.map(([to, data], id) => ({ jsonrpc: '2.0', id, method: 'eth_call', params: [{ to, data }, 'latest'] }))) })
-    const j = await r.json() as Json[]; return calls.map((_, i) => String(j.find(q => q.id === i)?.result ?? '0x'))
+    const j = await r.json() as Json[]; if (!Array.isArray(j)) throw new Error('The chain did not answer')
+    return calls.map((_, i) => String(j.find(q => q.id === i)?.result ?? '0x'))
   }
   /** A coin nobody has traded yet is on no price feed. Its pool is still open on the chain, so it is read from there. */
+  const bare = new Map<string, { at: number; c: Coin }>()
   async function fromChain(addrs: string[]): Promise<Coin[]> {
     if (!cfg.rpc || !addrs.length) return []
+    // Asked for a few at a time, because the chain turns away big questions, and remembered for a minute.
+    const now = Date.now(), had = addrs.flatMap(a => { const h = bare.get(a); return h && now - h.at < 60_000 ? [h.c] : [] }), want = addrs.filter(a => !had.some(c => c.address === a)), out = [...had]
+    for (let i = 0; i < want.length; i += 24) for (const got of await Promise.all([0, 8, 16].map(k => want.slice(i + k, i + k + 8)).filter(g => g.length).map(g => readChain(g).catch(() => readChain(g)).catch(() => [] as Coin[])))) for (const c of got) { out.push(c); bare.set(c.address, { at: now, c }) }
+    if (bare.size > 2000) bare.clear()
+    return out
+  }
+  async function readChain(addrs: string[]): Promise<Coin[]> {
     const slot = (a: string) => keccak256(encodeAbiParameters([{ type: 'bytes32' }, { type: 'uint256' }], [poolId(a), 6n])), out = await rpc(addrs.flatMap(a => [[manager, '0x1e2eaeaf' + slot(a).slice(2)], [a, '0x06fdde03'], [a, '0x95d89b41'], [a, '0x18160ddd']] as [string, string][]))
     if (!ethUsd) await pools(`${N}/dexes/${dex}/pools?sort=h24_tx_count_desc&page=1`).catch(() => [])
     const text = (h: string) => { try { const n = parseInt(h.slice(66, 130), 16); return hexToString(`0x${h.slice(130, 130 + n * 2)}`).slice(0, 60) } catch { return '' } }
@@ -109,8 +118,10 @@ export function createMarket(cfg: MarketCfg, fetcher: typeof fetch = fetch, own?
   async function launches(): Promise<Coin[]> {
     if (!cfg.rpc) return []
     const ask = async (method: string, params: unknown[]) => { const r = await fetcher(cfg.rpc!, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params }) }), j = await r.json() as Json; if (j.error) throw new Error(String(j.error.message)); return j.result }
-    const head = parseInt(await ask('eth_blockNumber', []), 16), logs = await ask('eth_getLogs', [{ address: manager, topics: ['0xdd466e674ea557f56295e2d0218a125ea4b4f0f6f3307b95f85e6110838d6438', null, '0x' + '0'.repeat(64)], fromBlock: '0x' + Math.max(0, head - 100_000).toString(16), toBlock: '0x' + head.toString(16) }]) as Json[]
-    const at = new Map<string, number>(); for (const l of logs) if (String(l.data).slice(154, 194).toLowerCase() === hook.slice(2)) at.set('0x' + String(l.topics[3]).slice(26).toLowerCase(), l.blockTimestamp ? parseInt(l.blockTimestamp, 16) * 1000 : Date.now() - (head - parseInt(l.blockNumber, 16)) * 135)
+    const head = parseInt(await ask('eth_blockNumber', []), 16), from = Math.max(0, head - 100_000), logs = await ask('eth_getLogs', [{ address: manager, topics: ['0xdd466e674ea557f56295e2d0218a125ea4b4f0f6f3307b95f85e6110838d6438', null, '0x' + '0'.repeat(64)], fromBlock: '0x' + from.toString(16), toBlock: '0x' + head.toString(16) }]) as Json[]
+    // This chain puts no time on its logs, so a block's age is worked out from two blocks that do have one.
+    const then = parseInt((await ask('eth_getBlockByNumber', ['0x' + from.toString(16), false]))?.timestamp ?? '0', 16) * 1000 || Date.now() - 13_500_000, pace = (Date.now() - then) / Math.max(1, head - from)
+    const at = new Map<string, number>(); for (const l of logs) if (String(l.data).slice(154, 194).toLowerCase() === hook.slice(2)) at.set('0x' + String(l.topics[3]).slice(26).toLowerCase(), Date.now() - (head - parseInt(l.blockNumber, 16)) * pace)
     const newest = [...at.keys()].reverse().slice(0, 90), groups = [0, 30, 60].map(i => newest.slice(i, i + 30)).filter(g => g.length), got = (await Promise.all(groups.map(g => listedCoins(g).catch(() => [] as Coin[])))).flat(), known = await priced(got)
     const rest = await fromChain(newest.filter(x => !got.some(c => c.address === x))).catch(() => [])
     return [...known, ...rest].filter(c => at.has(c.address)).map(c => ({ ...c, launchedAt: at.get(c.address) })).sort((x, y) => y.launchedAt! - x.launchedAt!)

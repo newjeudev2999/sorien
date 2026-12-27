@@ -193,13 +193,17 @@ class Store {
       this.swaps.set(id, t); return t
     }))
   }
+  private pace?: number
   /** Every swap in these coins' pools since a block, in one read. The first read reaches back about 40 minutes. */
   async swapsOf(coins: Hex[], from?: bigint) {
     const { manager, launchHook } = this.cfg; if (!manager || !launchHook || !coins.length) return { next: from, list: [] }
     const head = await this.pub.getBlockNumber({ cacheTime: 0 }), back = (n: bigint) => (head > n ? head - n : 1n), start = from == null || head - from > 18_000n ? back(18_000n) : from
     if (start > head) return { next: start, list: [] }
     const ids = new Map(coins.map(c => [poolId(c, launchHook), c.toLowerCase()])), logs = await this.pub.getLogs({ address: manager, event: swapEvent, args: { id: [...ids.keys()] }, fromBlock: start, toBlock: head })
-    return { next: head + 1n, list: logs.map(l => { const eth = Number(l.args.amount0 ?? 0n) / 1e18, at = Number((l as { blockTimestamp?: bigint | string }).blockTimestamp ?? 0); return { id: `${l.transactionHash}.${l.logIndex}`, token: ids.get(l.args.id!)!, isBuy: eth < 0, eth: Math.abs(eth), t: at ? at * 1000 : Date.now() } }) }
+    // This chain puts no time on its logs, so a trade's age comes from how many blocks ago it was.
+    this.pace ??= await Promise.all([this.pub.getBlock({ blockNumber: head }), this.pub.getBlock({ blockNumber: back(20_000n) })]).then(([a, b]) => Number(a.timestamp - b.timestamp) * 1000 / Math.max(1, Number(a.number - b.number))).catch(() => undefined)
+    const now = Date.now(), pace = this.pace || 135
+    return { next: head + 1n, list: logs.map(l => { const eth = Number(l.args.amount0 ?? 0n) / 1e18; return { id: `${l.transactionHash}.${l.logIndex}`, token: ids.get(l.args.id!)!, isBuy: eth < 0, eth: Math.abs(eth), t: Math.round(now - Number(head - l.blockNumber!) * pace) } }) }
   }
   async holders(a: Hex): Promise<Holder[]> { const r = await this.feed(`/tokens/${a.toLowerCase()}/holders?limit=10`); if (!r.ok) throw new Error(); return ((await r.json()).holders ?? []) as Holder[] }
   get vaultAddrs() { const c = this.cfg?.contracts; return c ? [c.vault, c.adapter, c.gate, this.info?.relayer].filter(Boolean).map(x => String(x).toLowerCase()) : [] }
