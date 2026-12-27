@@ -2,7 +2,7 @@ import { RP_ID, TOKEN } from './site'
 import { FAKE, isFake, isOurs, worse } from './guard'
 import { useSyncExternalStore } from 'react'
 import { createPublicClient, createWalletClient, defineChain, formatEther, http, encodeAbiParameters, isAddress, keccak256, parseAbiItem, concat, toHex, type Hex, type PublicClient } from 'viem'
-import { hottest, createMarket } from './market'
+import { hottest, createMarket, usable } from './market'
 import { cut, nextLeg, RETRY, shrink, sold, stopAt, type Exit } from './exits'
 import { GONE, LATE, limit, split, waits, type Quiet } from './quiet'
 import { privateKeyToAccount } from 'viem/accounts'
@@ -141,7 +141,7 @@ class Store {
   private settled = false
   private async loadOurs() { if (!TOKEN.ca) return; const [c] = await this.byAddress([TOKEN.ca]); if (c) { this.ours = c; if (this.coin && isOurs(this.coin)) this.coin = c; this.bump() } }
   /** Pages are read at different moments, so the joined list is put back in order. */
-  private inOrder(xs: Coin[]) { return this.sort === 'trending' ? xs.sort(hottest) : this.sort === 'volume' ? xs.sort((x, y) => y.volume24hUsd - x.volume24hUsd) : xs }
+  private inOrder(xs: Coin[]) { return this.sort === 'trending' ? xs.sort(hottest) : this.sort === 'volume' ? xs.sort((x, y) => usable(x, y) || y.volume24hUsd - x.volume24hUsd) : xs }
   private paging = false
   async loadMore() {
     if (this.paging || !this.more) return; this.paging = true

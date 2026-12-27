@@ -25,8 +25,10 @@ export const poolIdOf = (token: string, hook: string) => keccak256(encodeAbiPara
 const PONS = ['pons-v3', 'pons-v2-dex', 'pons-v2', 'pons-dot-family']
 type OwnCandles = (token: string, interval: string) => Promise<[number, number, number, number, number, number][] | null>
 
+/** Coins you can trade here come before the ones you can only watch. */
+export const usable = (x: { pair?: string }, y: { pair?: string }) => Number(x.pair != null) - Number(y.pair != null)
 /** Money traded in the last six hours first. Coins nobody touched since follow, by their day. */
-export const hottest = (x: { volume6hUsd?: number; volume24hUsd: number }, y: { volume6hUsd?: number; volume24hUsd: number }) => (y.volume6hUsd ?? 0) - (x.volume6hUsd ?? 0) || y.volume24hUsd - x.volume24hUsd
+export const hottest = (x: { pair?: string; volume6hUsd?: number; volume24hUsd: number }, y: { pair?: string; volume6hUsd?: number; volume24hUsd: number }) => usable(x, y) || (y.volume6hUsd ?? 0) - (x.volume6hUsd ?? 0) || y.volume24hUsd - x.volume24hUsd
 export function createMarket(cfg: MarketCfg, fetcher: typeof fetch = fetch, own?: OwnCandles) {
   const N = `${G}/networks/${cfg.network ?? 'robinhood'}`, dex = cfg.dex ?? 'pons-v3', B = cfg.explorer ?? 'https://robinhoodchain.blockscout.com/api/v2'
   const hook = cfg.launchHook.toLowerCase(), manager = cfg.manager.toLowerCase()
@@ -58,7 +60,7 @@ export function createMarket(cfg: MarketCfg, fetcher: typeof fetch = fetch, own?
     if (usd) ethUsd = usd
     return {
       address, name: String(t.name ?? ''), symbol: String(t.symbol ?? ''), imageUrl: t.image_url && /^https:/.test(t.image_url) && !/missing/.test(t.image_url) ? thumb(t.image_url) : `/api/tokens/${address}/image?v=3`,
-      priceUsd: n(a.base_token_price_usd), price: String((ours ? a.base_token_price_quote_token : null) ?? a.base_token_price_native_currency ?? '0'), marketCapUsd: n(a.market_cap_usd ?? a.fdv_usd),
+      priceUsd: n(a.base_token_price_usd), price: String((ours ? a.base_token_price_quote_token : null) ?? a.base_token_price_native_currency ?? '0'), marketCapUsd: n(a.market_cap_usd) || n(a.fdv_usd),
       volume24hUsd: n(a.volume_usd?.h24), volume1hUsd: n(a.volume_usd?.h1), volume6hUsd: n(a.volume_usd?.h6), change24hPct: a.price_change_percentage?.h24 == null ? null : n(a.price_change_percentage.h24),
       traders1h: n(tx.h1?.unique_traders ?? n(tx.h1?.buyers) + n(tx.h1?.sellers)), swaps: n(tx.h24?.buys) + n(tx.h24?.sells), launchedAt: Date.parse(a.pool_created_at) || undefined,
       liquidityUsd: n(a.reserve_in_usd), quote: { native: true, usd }, ...(ours ? {} : { pair: pair === 'WETH' ? 'ETH' : pair, pool: String(a.address).toLowerCase() }),
@@ -95,8 +97,10 @@ export function createMarket(cfg: MarketCfg, fetcher: typeof fetch = fetch, own?
       return [{ address, name: text(name), symbol: sym, imageUrl: `/api/tokens/${address}/image?v=3`, priceUsd, price: price.toFixed(24), marketCapUsd: priceUsd * Number(supply / 10n ** 18n), volume24hUsd: 0, volume1hUsd: 0, volume6hUsd: 0, change24hPct: null, traders1h: 0, swaps: 0, launchedAt: undefined, liquidityUsd: 0, quote: { native: true, usd: ethUsd }, supply: String(supply) }] as Coin[]
     })
   }
+  /** The feeds list a brand new coin before they know its price. The chain knows it already. */
+  const priced = async (xs: Coin[]) => { const bare = xs.filter(c => c.pair == null && !c.priceUsd).map(c => c.address).slice(0, 30); if (!bare.length) return xs; const m = new Map((await fromChain(bare).catch(() => [])).map(c => [c.address, c])); return xs.map(c => { const f = m.get(c.address); return f ? { ...f, name: c.name || f.name, imageUrl: c.imageUrl, launchedAt: c.launchedAt } : c }) }
   const byAddress = async (addrs: string[]): Promise<Coin[]> => {
-    const want = [...new Set(addrs)].slice(0, 30), got = await listedCoins(want), lost = () => want.filter(a => !got.some(c => c.address === a))
+    const want = [...new Set(addrs)].slice(0, 30), got = await priced(await listedCoins(want)), lost = () => want.filter(a => !got.some(c => c.address === a))
     if (lost().length) got.push(...await fromChain(lost()).catch(() => []))
     if (lost().length) got.push(...(await Promise.all(lost().slice(0, 6).map(elsewhere))).filter(Boolean) as Coin[])
     return got
@@ -109,7 +113,7 @@ export function createMarket(cfg: MarketCfg, fetcher: typeof fetch = fetch, own?
     const [a, b, named] = await Promise.all([feed(1), feed(2), byName(q).catch(() => [])]), known = uniq([...a, ...b]), more = named.filter(x => !known.some(c => c.address === x && c.pair == null))
     // A coin seen only in a pool we can't trade may also have one we can.
     const extra = more.length ? await listedCoins(more).catch(() => []) : [], bare = more.filter(x => !extra.some(c => c.address === x) && !known.some(c => c.address === x))
-    return uniq([...known, ...extra, ...await fromChain(bare).catch(() => [])]).sort((x, y) => Number(y.symbol.toLowerCase() === q) - Number(x.symbol.toLowerCase() === q) || y.volume24hUsd - x.volume24hUsd)
+    return (await priced(uniq([...known, ...extra, ...await fromChain(bare).catch(() => [])]))).sort((x, y) => Number(y.symbol.toLowerCase() === q) - Number(x.symbol.toLowerCase() === q) || y.volume24hUsd - x.volume24hUsd)
   }
 
   async function tokens(q: URLSearchParams) {
@@ -117,8 +121,8 @@ export function createMarket(cfg: MarketCfg, fetcher: typeof fetch = fetch, own?
     const addrs = (q.get('addresses') ?? '').toLowerCase().split(',').filter(isAddr), search = (q.get('search') ?? '').trim().toLowerCase().slice(0, 60)
     if (addrs.length) return { tokens: await byAddress(addrs), page: 1, pages: 1 }
     if (search) return { tokens: (await find(search)).slice(0, limit), page: 1, pages: 1 }
-    if (sort === 'new') return { tokens: uniq((await Promise.all([page * 2 - 1, page * 2].map(p => pools(`${N}/new_pools?page=${p}`)))).flat()).slice(0, limit), page, pages: 5 }
-    if (sort === 'volume') return { tokens: uniq((await Promise.all([ranked('h24_volume_usd_desc', [page * 2 - 1, page * 2]), older('h24_volume_usd_desc', page)])).flat()).sort((x, y) => y.volume24hUsd - x.volume24hUsd).slice(0, limit), page, pages: 5 }
+    if (sort === 'new') return { tokens: await priced(uniq((await Promise.all([page * 2 - 1, page * 2].map(p => pools(`${N}/new_pools?page=${p}`)))).flat()).slice(0, limit)), page, pages: 5 }
+    if (sort === 'volume') return { tokens: uniq((await Promise.all([ranked('h24_volume_usd_desc', [page * 2 - 1, page * 2]), older('h24_volume_usd_desc', page)])).flat()).sort((x, y) => usable(x, y) || y.volume24hUsd - x.volume24hUsd).slice(0, limit), page, pages: 5 }
     // Hot is what people are trading now. Page one looks at the busiest coins by swaps and by volume, so one big coin with few swaps is not missed.
     if (sort === 'trending' && page > 1) return { tokens: uniq((await Promise.all([ranked('h24_tx_count_desc', [page * 2 - 1, page * 2]), older('h24_volume_usd_desc', page)])).flat()).sort(hottest).slice(0, limit), page, pages: 5 }
     // Every other order is worked out here, over the most active coins.
@@ -126,7 +130,7 @@ export function createMarket(cfg: MarketCfg, fetcher: typeof fetch = fetch, own?
     if (sort === 'trending') return { tokens: all.sort(hottest).slice(0, limit), page, pages: 5 }
     const key: Record<string, (c: Coin) => number> = { gainers: c => -(c.change24hPct ?? -Infinity), losers: c => c.change24hPct ?? Infinity, mcap: c => -c.marketCapUsd, hot: c => -c.volume1hUsd }
     const by = key[sort] ?? key.hot
-    return { tokens: all.filter(c => sort === 'hot' || c.volume24hUsd > 0).sort((x, y) => by(x) - by(y)).slice(0, limit), page: 1, pages: 1 }
+    return { tokens: all.filter(c => sort === 'hot' || c.volume24hUsd > 0).sort((x, y) => usable(x, y) || by(x) - by(y)).slice(0, limit), page: 1, pages: 1 }
   }
 
   async function candles(a: string, interval: string) {
