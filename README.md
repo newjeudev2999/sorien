@@ -59,7 +59,8 @@ The ferry leaves when it's due and someone has the site open, or at the daily ch
 
 - No outside review yet.
 - The proof system is our own. See `stark/README.md` for exactly what it claims.
-- Wallet signatures, Robinhood Chain itself, the bridge, and notes sent to other people still rely on ordinary curves. Don't call Sorien quantum proof.
+- Notes sent to other people are locked with both X25519 and ML-KEM-768, NIST's post-quantum standard. Both have to be broken to read one.
+- Wallet signatures, Robinhood Chain itself, the bridge, the vault's owner key and the deposit refund keys still rely on ordinary curves. So Sorien's proofs and notes are built to be post-quantum, but the whole system isn't. Don't call it quantum proof.
 - A proof is 87 KB. A trade uses about 4.9M gas in our tests, most of it paying for that data. The app shows the network fee before you confirm.
 - The ferry checks riders in one by one before it leaves. Check-in shows the size of each withdrawal, not where it goes.
 - Deposit screening only checks the wallet that paid directly, against the list you give it.
