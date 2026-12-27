@@ -12,6 +12,9 @@ export interface State {
   write(d: Data): Promise<void>
   proof(id: string): Promise<Hex | null>
   keepProof(id: string, p: Hex | null): Promise<void>
+  /** Anything else worth keeping, by name. */
+  get(key: string): Promise<unknown>
+  put(key: string, v: unknown): Promise<void>
   lock<T>(name: string, seconds: number, f: () => Promise<T>): Promise<T>
 }
 export class Busy extends Error {}
@@ -21,12 +24,13 @@ const empty = (): Data => ({ tickets: [], nextFerry: 0, cost: {} })
 
 /** One process with a disk. */
 export function fileState(file: string): State {
-  let all: { data: Data; proofs: Record<string, Hex> } = existsSync(file) ? unjson(readFileSync(file, 'utf8')) : { data: empty(), proofs: {} }
+  let all: { data: Data; proofs: Record<string, Hex>; kv?: Record<string, unknown> } = existsSync(file) ? unjson(readFileSync(file, 'utf8')) : { data: empty(), proofs: {} }
   const save = () => { writeFileSync(file + '.tmp', json(all)); renameSync(file + '.tmp', file) }
   const lines = new Map<string, Promise<unknown>>()
   return {
     read: async () => unjson(json(all.data)), write: async d => { all.data = unjson(json(d)); save() },
     proof: async id => all.proofs[id] ?? null, keepProof: async (id, p) => { if (p) all.proofs[id] = p; else delete all.proofs[id]; save() },
+    get: async key => unjson(json(all.kv?.[key] ?? null)), put: async (key, v) => { (all.kv ??= {})[key] = unjson(json(v)); save() },
     lock(name, _s, f) { const run = (lines.get(name) ?? Promise.resolve()).then(f); lines.set(name, run.catch(() => {})); return run },
   }
 }
@@ -42,6 +46,7 @@ export function redisState(url: string, token: string, prefix = 'sorien'): State
   return {
     read: async () => { const s = await run('GET', k('data')); return s ? unjson(s) : empty() }, write: async d => { await run('SET', k('data'), json(d)) },
     proof: id => run('GET', k('proof:' + id)), keepProof: async (id, p) => { await (p ? run('SET', k('proof:' + id), p) : run('DEL', k('proof:' + id))) },
+    get: async key => { const s = await run('GET', k(key)); return s ? unjson(s) : null }, put: async (key, v) => { await run('SET', k(key), json(v)) },
     async lock(name, seconds, f) {
       const key = k('lock:' + name), me = crypto.randomUUID(), until = Date.now() + 50_000
       while (await run('SET', key, me, 'NX', 'PX', seconds * 1000) !== 'OK') { if (Date.now() > until) throw new Busy(); await new Promise(r => setTimeout(r, 250 + Math.random() * 250)) }

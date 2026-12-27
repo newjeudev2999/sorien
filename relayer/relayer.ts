@@ -5,6 +5,8 @@ import { encodeFunctionData, getAddress, isAddress, type Hex, type PublicClient,
 import { gateAbi, routed, vaultAbi as abi2, vaultAbiV1, type Contracts } from '../app/src/zk/chain'
 import { FIELD, ETH, ZERO, hashExt, type ExtData } from '../app/src/zk/core'
 import type { ProofStruct } from '../app/src/zk/prove'
+import { createContest } from './contest'
+import type { ContestCfg } from '../app/src/contest'
 import { Busy, json, unjson, type State, type Ticket } from './state'
 export { json, unjson }
 
@@ -14,7 +16,7 @@ const GAS = { trade: 5_200_000n, enter: 1_500_000n, ride: 5_200_000n }
 
 type Opts = {
   pub: PublicClient; wallet: WalletClient; c: Contracts; origin?: string
-  state: State; blocked?: Set<string>; ferryEveryMs: number; now?: () => number
+  state: State; blocked?: Set<string>; ferryEveryMs: number; contest?: ContestCfg; now?: () => number
 }
 class Refuse extends Error { constructor(public status: number, m: string) { super(m) } }
 
@@ -56,6 +58,11 @@ export function createRelayer(o: Opts) {
     catch (err: any) { throw new Refuse(400, err?.cause?.data?.errorName ?? err?.shortMessage ?? 'Rejected by the vault') }
   }
 
+  const contest = o.contest && two ? createContest({ pub, c, state, cfg: o.contest, now, refuse: (s, m) => new Refuse(s, m), simulate: async (proof, ext) => {
+    const s = checkShape({ proof, ext: { ...ext, relayer: me } }); void s
+    try { await pub.simulateContract({ account: me, address: c.vault, abi: vaultAbi, functionName: 'transact', args: [proof, ext] as never }); return 'ok' } catch (err: any) { return err?.walk?.((x: any) => x?.data?.errorName)?.data?.errorName ?? err?.cause?.data?.errorName ?? '' }
+  } }) : null
+  const closed = () => { throw new Refuse(404, 'There is no contest right now') }
   const routes: Record<string, (b: any) => Promise<unknown>> = {
     async 'GET /info'() {
       const waiting = new Map<string, number>(), { tickets, nextFerry } = await state.read()
@@ -66,6 +73,7 @@ export function createRelayer(o: Opts) {
       const t = now(), every = o.ferryEveryMs, due = !nextFerry ? t + every : nextFerry > t || waiting.size ? nextFerry : nextFerry + Math.ceil((t - nextFerry) / every) * every
       return { relayer: me, fees: await fees(), nextFerry: due, waiting: Object.fromEntries(waiting), cap, exposure, feeBps, minRiders, ferries, paused, flowRoom }
     },
+    'GET /contest': () => (contest ? contest.board() : closed()), 'POST /contest/me': b => (contest ? contest.me(b) : closed()), 'POST /contest/claim': b => (contest ? contest.claim(b) : closed()), 'POST /contest/hold': b => (contest ? contest.hold(b) : closed()),
     async 'POST /relay'(b) {
       const { proof, ext } = checkShape(b)
       if (ext.relayFee < ((await fees()).trade * 8n) / 10n) throw new Refuse(400, 'Gas moved. Try again.')
@@ -177,7 +185,7 @@ export function createRelayer(o: Opts) {
       const raw = req.method === 'POST' ? await body(req) : ''
       let b; try { b = raw ? unjson(raw) : undefined } catch { throw new Refuse(400, 'Malformed request') }
       const out = json(await f(b))
-      res.writeHead(200, h).end(out)
+      res.writeHead(200, { ...h, 'cache-control': req.method === 'GET' && /\/contest(\?|$)/.test(req.url ?? '') ? 'public, s-maxage=30, stale-while-revalidate=120' : 'no-store' }).end(out)
     } catch (e: any) {
       if (e instanceof Busy) e = new Refuse(503, 'The relayer is busy. Try again in a minute.')
       // No request details are logged. They could tie a person to a trade.

@@ -2,6 +2,7 @@
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import { createPublicClient, createWalletClient, defineChain, http, type Hex } from 'viem'
 import { privateKeyToAccount } from 'viem/accounts'
+import type { ContestCfg } from '../app/src/contest'
 import cfg from '../app/public/config.json'
 import { createMarket, openAll, poolIdOf } from '../app/src/market'
 import { createChainFeed } from './chainfeed'
@@ -28,7 +29,7 @@ function start(contracts: any) {
   return createRelayer({
     pub: createPublicClient({ chain, transport: http(cfg.rpc) }) as never, wallet: createWalletClient({ chain, account: privateKeyToAccount(key as Hex), transport: http(cfg.rpc) }),
     c: contracts, origin: 'null', state: redisState(url, token, `sorien:${contracts.vault}`), // same site only, so no other origin is allowed
-    blocked: new Set((env('BLOCKED_WALLETS') ?? '').toLowerCase().split(/[\s,]+/).filter(Boolean)), ferryEveryMs: Number(env('FERRY_MINUTES') ?? 60) * 60_000,
+    blocked: new Set((env('BLOCKED_WALLETS') ?? '').toLowerCase().split(/[\s,]+/).filter(Boolean)), ferryEveryMs: Number(env('FERRY_MINUTES') ?? 60) * 60_000, contest: contracts === cfg.contracts ? (cfg as { contest?: ContestCfg }).contest : undefined,
   })
 }
 export default async (req: IncomingMessage, res: ServerResponse) => {

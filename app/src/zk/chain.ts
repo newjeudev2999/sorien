@@ -135,6 +135,12 @@ export class Chain {
     return this.known.get(v.account)!.mine.filter(m => !this.spent.has(m.nullifier)).map(m => ({ ...m.note }))
   }
 
+  /** The notes this account got from trades, by leaf. Deposits are left out on purpose, because naming one would tie it to the account. */
+  legs(v: View, from: number): { i: number; b: bigint }[] {
+    const k = this.known.get(v.account); if (!k) return []; const boxes = new Set(k.boxes.map(b => b.blinding)), traded = new Map(this.leaves.map(l => [l.index, l.amount > 0n]))
+    return k.mine.filter(m => m.note.index! >= from && traded.get(m.note.index!) && !boxes.has(m.note.blinding)).map(m => ({ i: m.note.index!, b: m.note.blinding }))
+  }
+
   /** What a trade pays before our fees, straight from the pool the coin trades in. */
   async quote(token: Hex, buy: boolean, amountIn: bigint): Promise<bigint> {
     if (routed(this.c)) return (await this.best(token, buy, amountIn)).out

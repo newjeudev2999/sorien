@@ -1,4 +1,5 @@
 import { HOME_URL } from './site'
+import { Board, left, useNow } from './Board'
 import { Seal, Wordmark } from './brand'
 import { Door } from './Door'
 import { memo, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
@@ -833,9 +834,29 @@ function Enter({ opening }: { opening: boolean }) {
 }
 /** Hides everything you own, for streams, screenshots and people behind you. It stays on until you turn it off. */
 const streamPref = local<boolean>('stream', false)
+/** The contest, inside the terminal. */
+function Contest() {
+  const s = useStore(), usd = s.coin?.quote.usd ?? s.ours?.quote.usd ?? 0, m = s.entry_
+  useEffect(() => { void s.loadBoard(); const t = setInterval(() => { if (!document.hidden) void s.loadBoard() }, 30_000); return () => clearInterval(t) }, [s.bag, s.seed])
+  return <Board b={s.board} usd={usd} me={m?.in ? m.id : undefined} bad={s.boardBad} />
+}
+/** Your own place in it. Only you see these exact numbers. */
+function Standing() {
+  const s = useStore(), b = s.board, m = s.entry_, now = useNow(), [name, setName] = useState(''), [busy, setBusy] = useState(false), [err, setErr] = useState(''), usd = s.coin?.quote.usd ?? s.ours?.quote.usd ?? 0
+  if (!b || !s.seed || b.phase === 'soon') return null
+  const go = async (f: () => Promise<unknown>) => { setErr(''); setBusy(true); try { await f() } catch (e) { setErr((e as Error).message) } finally { setBusy(false) } }
+  const $ = (x: number) => '$' + (x * usd).toLocaleString('en-US', { maximumFractionDigits: x * usd < 100 ? 2 : 0 }), on = m?.in && m.heldSince ? m.heldSince + b.holdHours * 3_600_000 : null, need = Number(b.holdMin).toLocaleString('en-US')
+  if (!m?.in) return b.phase === 'over' ? null : <div className="card c-me"><h3>Get on the board</h3><p className="note">Make one trade, pick a name, and you’re in. To score you, we learn which trades are yours. We don’t see your deposits, your withdrawals or your balance.</p>
+    <form onSubmit={e => { e.preventDefault(); void go(() => s.enterContest(name)) }}><input value={name} onChange={e => setName(e.target.value)} maxLength={16} placeholder="Name, or stay a Nobody" aria-label="Name on the board" /><button className="go" disabled={busy}>{busy ? 'Entering' : 'Enter'}</button></form>{err && <p className="note bad" role="alert">{err}</p>}</div>
+  return <div className="card c-me in"><header><b>{m.name}</b><strong>{m.rank ? `#${m.rank}` : 'Not ranked yet'}</strong></header>
+    <dl><div><dt>Your volume</dt><dd>{$(m.volume)}</dd></div><div><dt>Before boosts</dt><dd>{$(m.plain)}</dd></div>{m.prize > 0 && <div><dt>{b.phase === 'over' ? 'You won' : 'Prize right now'}</dt><dd>${m.prize}</dd></div>}</dl>
+    {b.phase === 'live' && (on ? <p className={on <= now ? 'c-hold on' : 'c-hold'}><b>{on <= now ? `${b.heldBoost}x is on` : `${b.heldBoost}x in ${left(on - now)}`}</b><span>{on <= now ? 'For every SORI trade, until you sell what you’re holding.' : 'Keep holding. Selling starts the clock again.'}</span><i style={{ width: `${Math.min(100, Math.max(0, (1 - (on - now) / (b.holdHours * 3_600_000)) * 100))}%` }} /></p>
+      : s.heldNote ? <><p className="note">You’re holding enough. This shows us the piece of SORI you hold, and since when.</p><button className="go alt" disabled={busy || !!s.step} onClick={() => void go(s.showHold)}>{busy ? s.step || 'Working' : `Turn on ${b.heldBoost}x`}</button></>
+      : <p className="note">Trade SORI for {b.tradeBoost}x. Hold {need} of it for {b.holdHours} hours and it’s {b.heldBoost}x.</p>)}{err && <p className="note bad" role="alert">{err}</p>}</div>
+}
 function Terminal() {
   const [stream, setStream_] = useShared('stream', streamPref.get), setStream = (v: boolean) => { streamPref.set(v); setStream_(v) }
-  const s = useStore(), [t, setT] = useState<(typeof TABS)[number]>(() => store.old ? 'Withdraw' : 'Trade'), [list, setList] = useState(false), [view, setView] = useState<'terminal' | 'pulse'>('terminal'); tab = setT
+  const s = useStore(), [t, setT] = useState<(typeof TABS)[number]>(() => store.old ? 'Withdraw' : 'Trade'), [list, setList] = useState(false), [view, setView] = useState<'terminal' | 'pulse' | 'contest'>('terminal'); tab = setT
   const c = s.coin, mode = useMode(), toast = useAlerts()
   useEffect(() => {
     const k = (e: KeyboardEvent) => {
@@ -862,7 +883,7 @@ function Terminal() {
   useEffect(() => { const f = (e: KeyboardEvent) => { if (e.key === 'Escape' && desk && view === 'terminal' && !open && !/INPUT|TEXTAREA|SELECT/.test((e.target as HTMLElement).tagName)) widen(true) }; addEventListener('keydown', f); return () => removeEventListener('keydown', f) })
   return <div className={stream ? 'app stream' : 'app'}>
     <header><a className="brand" href={HOME_URL} aria-label="Sorien home"><Seal s={32} /><Wordmark h={17} /></a>
-      <div className="seg viewsw" role="group" aria-label="View">{(['terminal', 'pulse'] as const).map(v => <button key={v} aria-pressed={view === v} onClick={() => setView(v)}>{v === 'terminal' ? 'Terminal' : 'Pulse'}</button>)}</div>
+      <div className="seg viewsw" role="group" aria-label="View">{(['terminal', 'pulse', ...(s.cfg?.contest && !s.old ? ['contest' as const] : [])] as const).map(v => <button key={v} aria-pressed={view === v} onClick={() => setView(v)}>{v === 'terminal' ? 'Terminal' : v === 'pulse' ? 'Pulse' : 'Contest'}</button>)}</div>
       {view === 'terminal' && <TopSearch />}
       <nav aria-label="Sections">{s.seed && TABS.filter(x => !s.old || x !== 'Deposit').map(x => <button key={x} aria-current={x === t ? 'page' : undefined} onClick={() => setT(x)}>{x}{x === 'Agent' && <svg className="navlock" viewBox="0 0 24 24" aria-label="Locked"><path d="M7 11V8a5 5 0 0 1 10 0v3" /><rect x="4.500" y="11" width="15" height="10" rx="3" /></svg>}</button>)}</nav>
       {s.seed && <Switcher go={x => { setView('terminal'); setT(x) }} />}
@@ -872,14 +893,14 @@ function Terminal() {
     {s.syncError && <p className="note bad banner">{s.syncError}</p>}
     {s.old ? <div className="oldv"><p><b>This is the previous vault.</b> {s.synced && s.notes.length === 0 ? 'It’s empty now, so you’re done here.' : 'It’s only for taking money out. Sell what you hold, then withdraw.'}</p><button onClick={() => s.visit(false)}>Back to the new vault</button></div>
       : (s.left > 0n || s.leftCoins) && <div className="oldv"><p><b>You still have {s.left > 0n ? `${num(Number(formatEther(s.left)))} ETH` : 'coins'}{s.left > 0n && s.leftCoins ? ' and some coins' : ''} in the previous vault.</b> Sorien moved to a new one that trades every Pons coin.</p><button onClick={() => s.visit(true)}>Take it out</button></div>}{toast}
-    <main ref={mainRef} className={view === 'pulse' ? 'pulsing' : `${list ? 'listing' : ''}${wide ? ' wide' : ''}${t === 'Trade' ? '' : ' panel'}`}>
-      {view === 'pulse' ? <Pulse pick={x => { store.coin = x; store.bump(); setT('Trade') }} open={() => { setView('terminal'); setList(false); setT('Trade'); widen(false) }} /> : <>
+    <main ref={mainRef} className={view === 'contest' ? 'pulsing contesting' : view === 'pulse' ? 'pulsing' : `${list ? 'listing' : ''}${wide ? ' wide' : ''}${t === 'Trade' ? '' : ' panel'}`}>
+      {view === 'contest' ? <Contest /> : view === 'pulse' ? <Pulse pick={x => { store.coin = x; store.bump(); setT('Trade') }} open={() => { setView('terminal'); setList(false); setT('Trade'); widen(false) }} /> : <>
       <Coins wide={wide} widen={widen} pick={() => { setList(false); setT('Trade'); if (wide) widen(false) }} />
       {!wide && <div className="center"><section className="mid">{c ? <>
         <div className="head"><button className="coin" onClick={() => setList(!list)}><Pic c={c} /><span><b>{c.symbol}<Badge c={c} /></b><small>{c.name}</small></span><em>Change</em></button>
           <p className="px"><b key={c.priceUsd} className="tick">{price(c.priceUsd)}</b></p><Changes coin={c} /><HeadTools coin={c} />
 </div>
         <Chart coin={c} /></> : <p className="note">{s.coinsError || 'Loading coins'}</p>}</section>{c && <Dock coin={c} go={setT} />}</div>}</>}
-      <section className="side" key={s.bag}>{t === 'Trade' ? <>{s.myQuiet && <QuietCard q={s.myQuiet} />}{s.myExits.map(p => <ExitCard key={p.id} p={p} />)}{c && <Trade coin={c} />}<Wallet go={setT} /></> : t === 'Deposit' ? (s.old ? <div className="stack"><Top>Deposit</Top><h2>This is the previous vault.</h2><p className="note">It doesn’t take deposits any more. Put new money in the new vault.</p><button className="go" onClick={() => s.visit(false)}>Go to the new vault</button></div> : <Deposit />) : t === 'Withdraw' ? <Withdraw /> : t === 'Agent' ? <Agent /> : <Account />}</section>
+      <section className="side" key={s.bag}>{t === 'Trade' ? <>{view === 'contest' && <Standing />}{s.myQuiet && <QuietCard q={s.myQuiet} />}{s.myExits.map(p => <ExitCard key={p.id} p={p} />)}{c && <Trade coin={c} />}<Wallet go={setT} /></> : t === 'Deposit' ? (s.old ? <div className="stack"><Top>Deposit</Top><h2>This is the previous vault.</h2><p className="note">It doesn’t take deposits any more. Put new money in the new vault.</p><button className="go" onClick={() => s.visit(false)}>Go to the new vault</button></div> : <Deposit />) : t === 'Withdraw' ? <Withdraw /> : t === 'Agent' ? <Agent /> : <Account />}</section>
     </main></div>
 }

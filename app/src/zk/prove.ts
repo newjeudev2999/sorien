@@ -1,4 +1,5 @@
 import { bytesToHex, hexToBytes, pad, toHex, type Hex } from 'viem'
+import { poseidon2 } from 'poseidon-lite/poseidon2'
 import { FIELD, ETH, LEVELS, ZERO, commitmentOf, encryptNote, hashExt, nullifierOf, partialOf, randomField, type ExtData, type Note, type Signer, type Tree } from './core'
 
 export type ProofStruct = {
@@ -30,7 +31,7 @@ export function pickNotes(notes: Note[], token: Hex, need: bigint): Note[] | nul
   return null
 }
 
-export async function prove(r: Request, run: Prover): Promise<{ proof: ProofStruct; ext: ExtData; pub: bigint[] }> {
+export async function prove(r: Request, run: Prover): Promise<{ proof: ProofStruct; ext: ExtData; pub: bigint[]; /** One step short of each nullifier. Showing one says which leaf it belongs to, and nothing more. */ inner: bigint[] }> {
   const { view } = r.signer, { action } = r
   const relayFee = r.relayFee ?? 0n
   const isEth = r.token.toLowerCase() === ETH.toLowerCase()
@@ -94,5 +95,5 @@ export async function prove(r: Request, run: Prover): Promise<{ proof: ProofStru
   const input = new Uint8Array(70 * 32);[...pub, ...priv].forEach((x, i) => input.set(hexToBytes(pad(toHex(x), { size: 32 })), 32 * i)); input.set(crypto.getRandomValues(new Uint8Array(32)), 69 * 32)
   const out = await run(input, r.force)
   if (!out.length) throw new Error('This cannot be proven')
-  return { ext, pub, proof: { root: w.root, nullifiers: w.nullifiers, commitments: w.commitments, proof: bytesToHex(out) } }
+  return { ext, pub, inner: inputs.map(n => poseidon2([commitmentOf(n), view.nullKey])), proof: { root: w.root, nullifiers: w.nullifiers, commitments: w.commitments, proof: bytesToHex(out) } }
 }

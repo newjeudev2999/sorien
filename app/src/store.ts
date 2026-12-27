@@ -1,4 +1,5 @@
 import { RP_ID, TOKEN } from './site'
+import type { Board, ContestCfg, Me } from './contest'
 import { FAKE, isFake, isOurs, worse } from './guard'
 import { useSyncExternalStore } from 'react'
 import { createPublicClient, createWalletClient, defineChain, formatEther, http, encodeAbiParameters, isAddress, keccak256, parseAbiItem, concat, toHex, type Hex, type PublicClient } from 'viem'
@@ -14,7 +15,7 @@ export type Coin = { /** What it trades against, when that isn't an ETH pool the
 export type Trade = { id: number; t: number; txHash: string; sender: string; isBuy: boolean; quoteAmount: string; tokenAmount: string; price: string; block?: number }
 export type Holder = { address: string; balance: string; pct: number; isCreator: boolean }
 export type Candle = { t: number; open: string; high: string; low: string; close: string }
-type Config = { chainId: number; rpc: string; api?: string; sizes?: string[]; manager?: Hex; launchHook?: Hex; relayer: string | null; contracts: Contracts | null; /** The vault before this one. */ old?: Contracts & { sizes: string[] }; venues?: Venues }
+type Config = { chainId: number; rpc: string; api?: string; sizes?: string[]; manager?: Hex; launchHook?: Hex; relayer: string | null; contracts: Contracts | null; /** The vault before this one. */ old?: Contracts & { sizes: string[] }; venues?: Venues; contest?: ContestCfg }
 export type Info = { relayer: Hex; fees: { trade: bigint; enter: bigint; ride: bigint }; nextFerry: number; waiting: Record<string, number>; cap: bigint; exposure: bigint; feeBps: bigint; minRiders: bigint; ferries: bigint; paused: boolean; flowRoom?: bigint }
 export type Ticket = { /** Which account boarded. Missing on older tickets, which were all the first. */ bag?: number; id: string; size: string; to: Hex; nullifiers: string[]; state: 'waiting' | 'left' | 'gone' }
 /** What a coin cost you, kept only on this device. cost and qty are in wei; realized is ETH made or lost on sells, and out is what the sold part had cost. */
@@ -240,6 +241,34 @@ class Store {
     try { r = await fetch(this.cfg.relayer + path, b ? { method: 'POST', headers: { 'content-type': 'application/json' }, body: json(b) } : undefined) } catch { throw new Error('The relayer is not answering. Your balance is safe, try again in a minute.') }
     const j = unjson(await r.text()); if (!r.ok) throw Object.assign(new Error(ERR[j.error] ?? j.error), { status: r.status }); return j
   }
+  // ---------- the contest ----------
+  board: Board | null = null; boardBad = false; mine: Record<number, Me | undefined> = {}
+  get entry_() { return this.mine[this.bag] }
+  /** Proves to the scorer that later requests come from the same account. It opens nothing else. */
+  private pass(n: number) { return keccak256(concat([toHex(this.acct(n).main.view.noteKey), toHex('sorien.contest')])) }
+  private card(n: number) { return { address: toAddress(this.acct(n).main.view), key: this.pass(n) } }
+  async loadBoard() {
+    if (!this.cfg?.contest || !this.cfg.relayer || this.old) return
+    try { this.board = await this.call('/contest'); this.boardBad = false } catch { this.boardBad = true }
+    if (this.seed && this.board?.phase !== 'soon') { const n = this.bag; try { this.mine[n] = await this.call('/contest/me', this.card(n)); if (this.mine[n]?.in) await this.count(n) } catch { /* next time */ } }
+    this.bump()
+  }
+  /** Shows the scorer which trades are ours. Only trades are named: never deposits, withdrawals or balances. */
+  private async count(n: number, name?: string) {
+    const since = this.board?.since; if (since == null && !name) return
+    const v = this.acct(n).main.view; await this.chain!.prepare(v); const legs = since == null ? [] : this.chain!.legs(v, since), m = this.mine[n]
+    if (!name && m?.in && legs.length <= m.claimed) return
+    this.mine[n] = await this.call('/contest/claim', { ...this.card(n), name, claims: legs }); this.bump()
+  }
+  enterContest = async (name: string) => { await this.refresh(); this.board = await this.call('/contest'); await this.count(this.bag, name || ' ') }
+  /** The biggest single piece of $SORI in this account. The hold is measured on one piece, so it has to be big enough alone. */
+  get heldNote() { const t = this.cfg?.contest?.token; if (!t) return null; const min = BigInt(this.cfg.contest!.holdMin) * 10n ** 18n; return this.notes.filter(n => same(n.token, t) && n.amount >= min).sort((a, b) => a.index! - b.index!)[0] ?? null }
+  /** Proves the hold with a real proof for a sale that can never happen: it asks for more ETH than exists. It is checked and thrown away. */
+  showHold = () => this.run(async say => {
+    const n = this.heldNote, c = this.cfg.contest!, n0 = this.bag, signer = this.acct(n0).main.owner; if (!n) throw new Error('You don’t hold enough SORI in one piece yet'); await this.refresh(); say('Making the proof')
+    const r = await prove({ chainId: this.cfg.chainId, vault: this.cfg.contracts!.vault, signer, tree: this.chain!.tree, token: n.token, inputs: [n], routed: true, action: { kind: 'swap', amount: BigInt(c.holdMin) * 10n ** 18n, tokenOut: ETH, minOut: 1n << 200n, deadline: BigInt(Math.floor(Date.now() / 1000) + 600), maxFeeBps: this.info?.feeBps ?? 50n, route: await this.chain!.route(n.token, false) } }, this.prover)
+    say('Checking it'); this.mine[n0] = await this.call('/contest/hold', { ...this.card(n0), i: n.index, blinding: n.blinding, amount: n.amount, inner: r.inner[0], blank: r.inner[1], proof: r.proof, ext: r.ext })
+  })
   get keys() { return this.accounts()?.main ?? null }
   get agentKeys() { return this.accounts()?.agent ?? null }
   private cache: { seed: Hex | null; of: Record<number, { main: ReturnType<typeof deriveAccount>; agent: ReturnType<typeof deriveAccount> }> } = { seed: null, of: {} }
@@ -449,7 +478,7 @@ class Store {
     if (buy && isFake(coin)) throw new Error(FAKE)
     const k = coin.address.toLowerCase(), c0 = this.bal(n, coin.address), h0 = this.bal(n, ETH)
     try { await this.swap(this.acct(n).main.owner, coin.address, buy, amount, slip, say) } finally { this.record(k, this.bal(n, coin.address) - c0, this.bal(n, ETH) - h0, n) }
-    const dc = this.bal(n, coin.address) - c0, de = this.bal(n, ETH) - h0; return (buy ? { got: dc, paid: amount } : { got: de, paid: -dc }) as Moved
+    const dc = this.bal(n, coin.address) - c0, de = this.bal(n, ETH) - h0; if (this.mine[n]?.in) void this.count(n).catch(() => {}); return (buy ? { got: dc, paid: amount } : { got: de, paid: -dc }) as Moved
   })
   /** Updates what a coin cost you from how the balances moved. A sell takes its share of the cost and books the rest as profit or loss. */
   private record(k: string, dCoin: bigint, dEth: bigint, n: number) {

@@ -21,6 +21,23 @@
     "deployBlock": 147535309,
     "version": 2
   },
+  "contest": {
+    "start": 1798390800000,
+    "end": 1799600400000,
+    "token": "0x04ca86f283ee548a43468da5cf72aad6088383f4",
+    "tradeBoost": 1.5,
+    "heldBoost": 1.7,
+    "holdHours": 6,
+    "holdMin": "1000000",
+    "everyMs": 600000,
+    "prizes": [
+      { "from": 1, "to": 1, "usd": 500 },
+      { "from": 2, "to": 2, "usd": 300 },
+      { "from": 3, "to": 3, "usd": 200 },
+      { "from": 4, "to": 10, "usd": 100 },
+      { "from": 11, "to": 20, "usd": 30 }
+    ]
+  },
   "old": {
     "vault": "0xCC8cDe5692e5aB4F24153C14F195895a3e62b150",
     "gate": "0xBaf1645F146c6627Cd55CfC4AB3Bf3C61D8C980C",
