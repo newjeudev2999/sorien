@@ -2,7 +2,7 @@
 
 https://sorien.xyz
 
-The post-quantum private trading terminal on Robinhood Chain. ETH goes into a shared vault, and you trade Pons coins from inside it. The docs are at https://sorien.xyz/docs and what we ship, day by day, is at https://sorien.xyz/changelog.
+The post-quantum private trading terminal on Robinhood Chain. ETH goes into a shared vault, and you trade Pons coins from inside it. The docs are at https://sorien.xyz/docs and what we ship, day by day, is at https://sorien.xyz/changelog. The only official Telegram is https://t.me/Sorienportal.
 
 **Unaudited. Read this first.** The proofs use hashes only. There is no elliptic curve in them and no trusted setup, so the BN254 warning of 6 December 2026 doesn't apply to them. But the proof system was written for Sorien and no cryptographer has reviewed it. A mistake in it could let someone empty the vault. The vault is capped at 20 ETH (`HARD_CAP`), which can never be raised, and only a quarter of it, or 1.5 ETH if that's more, can leave in any hour. Nobody should put in more than they can lose.
 

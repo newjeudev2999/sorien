@@ -1,4 +1,4 @@
-import { APP_URL, TOKEN, EXPLORER } from './site'
+import { APP_URL, TOKEN, EXPLORER, TELEGRAM } from './site'
 import { useEffect, useRef, useState } from 'react'
 import { Seal, Wordmark } from './brand'
 import { startMotion } from './motion'
@@ -54,7 +54,7 @@ function Hero() {
 
 function End() {
   return <footer className="end2"><img src={endArt} alt="" loading="lazy" decoding="async" />
-    <div><h2><L>Nobody's watching.</L><L>That's the point.</L></h2><a className="go" href={APP_URL}>Trade alpha</a><Token /><nav className="foot" aria-label="More"><a href="/docs">Docs</a><a href="/changelog">Changelog</a><a href="https://github.com/newjeudev2999/sorien" target="_blank" rel="noreferrer">GitHub</a><a href={`${EXPLORER}/token/${TOKEN.ca}`} target="_blank" rel="noreferrer">$SORI contract</a></nav></div></footer>
+    <div><h2><L>Nobody's watching.</L><L>That's the point.</L></h2><a className="go" href={APP_URL}>Trade alpha</a><Token /><nav className="foot" aria-label="More"><a href={TELEGRAM} target="_blank" rel="noreferrer">Telegram</a><a href="/docs">Docs</a><a href="/changelog">Changelog</a><a href="https://github.com/newjeudev2999/sorien" target="_blank" rel="noreferrer">GitHub</a><a href={`${EXPLORER}/token/${TOKEN.ca}`} target="_blank" rel="noreferrer">$SORI contract</a></nav></div></footer>
 }
 
 /** When the next ferry leaves, read from the relayer and counted down here. */
