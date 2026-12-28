@@ -869,7 +869,7 @@ html.midnight .app{--glass:#080c17;--paper:#0f1424}html.midnight .app .side>:is(
 .tagged.view{background:var(--blush);color:var(--ink)}.trade.watch{display:grid;justify-items:center;gap:.8rem;text-align:center;padding:2rem 1.6rem}.trade.watch .pic{width:4.6rem;height:4.6rem}.trade.watch h2{margin:.3rem 0 0;font-size:1.6rem}.trade.watch p{margin:0;max-width:30ch;line-height:1.45}.trade.watch .go{width:100%;margin-top:.5rem;box-sizing:border-box}
 
 /* The door: a painted fingerprint you walk through */
-.elsewhere #root{visibility:hidden}.known .door :is(main,.door-note){visibility:hidden}
+.elsewhere #root{visibility:hidden}:is(.known,.phone) .door :is(main,.door-note){visibility:hidden}
 .door{position:relative;min-height:100dvh;overflow:hidden;background:#fbb9cb;color:#1a0f14;font-family:'Sorien Text',system-ui,sans-serif;--iw:max(100vw,177.78dvh)}
 .door-art{position:absolute;bottom:0;left:max(calc(100vw - var(--iw)),calc(30rem - var(--iw)*.42));width:var(--iw);aspect-ratio:16/9;transform-origin:76.6% 74%}.door-art img{display:block;width:100%;height:100%;object-fit:cover}
 .door-art i{position:absolute;left:76.6%;top:72%;width:26%;aspect-ratio:1;transform:translate(-50%,-50%);border-radius:50%;background:radial-gradient(circle,rgba(255,255,255,.75),rgba(255,255,255,0) 62%);animation:dglow 5s ease-in-out infinite}@keyframes dglow{0%,100%{opacity:.25}50%{opacity:.8}}
