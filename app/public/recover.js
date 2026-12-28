@@ -9,6 +9,5 @@ addEventListener('error', function (e) {
 try {
   var d = document.documentElement.classList, h = location.hash
   if (localStorage.getItem('sorien.passkey') === '1') d.add('known')
-  if (matchMedia('(pointer:coarse)').matches && Math.min(screen.width, screen.height) < 600) d.add('phone')
   if (h === '#docs' || h === '#app' || h === '#home' && /^alpha\./.test(location.hostname) || sessionStorage.getItem('sorien.session')) d.add('elsewhere')
 } catch (_) {}

@@ -1,25 +1,8 @@
 // The way in: a painted doorway shaped like a fingerprint. It lives in the small first file, so it is on screen while the terminal is still downloading.
-import { useState } from 'react'
 import { HOME_URL } from './site'
 import { Seal, Wordmark } from './brand'
 import wide from './art/door.webp'
 import tall from './art/door-phone.webp'
-
-/** On phones the way in is closed for now. Someone who already has an account on this phone can still open it, because their money is in there. */
-export function PhoneSoon({ known, open }: { known: boolean; open: () => void }) {
-  const [ok, set] = useState(false)
-  const copy = () => void navigator.clipboard?.writeText('https://alpha.sorien.xyz').then(() => { set(true); setTimeout(() => set(false), 1800) })
-  return <div className="door">
-    <div className="door-art" aria-hidden="true"><img src={tall} alt="" fetchPriority="high" /><i /></div>
-    <a className="brand" href={HOME_URL} aria-label="Sorien home"><Seal s={38} /><Wordmark h={20} /></a>
-    <main>
-      <h1>Phones<br />are next.</h1>
-      <p>Sorien is open on computers today. We're still fitting it to small screens, and it's coming soon.</p>
-      <button className="go" onClick={copy}><span aria-live="polite">{ok ? 'Link copied' : 'Copy link for your computer'}</span></button>
-      {known && <button className="quiet" onClick={open}>Have money in here? Open it</button>}
-    </main>
-  </div>
-}
 
 type Props = { back: boolean; busy?: '' | 'new' | 'in'; off?: boolean; opening?: boolean; notes?: React.ReactNode; go: (kind: 'new' | 'in') => void }
 export function Door({ back, busy = '', off, opening, notes, go }: Props) {

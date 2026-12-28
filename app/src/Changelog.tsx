@@ -3,6 +3,11 @@ import { Seal, Wordmark } from './brand'
 
 /** What shipped, newest first. Only things that are live. */
 export const LOG: [day: string, title: string, items: string[]][] = [
+  ['2026-12-28', 'Sorien on your phone', [
+    'The terminal now works on phones, with its own layout: coins, the competition and your wallet along the bottom, and Buy and Sell always within reach.',
+    'Deposits, trades, withdrawals, private sends and the leaderboard all work there. Quiet orders, exit plans and the agent still start on a computer.',
+    'The activity list now keeps every trade you make and every withdrawal that leaves on its own.',
+  ]],
   ['2026-12-27', 'Trade every Pons coin, stock pairs included', [
     'The Sorien trading competition: $2,000 for 20 winners, with a leaderboard that ranks volume and never shows whose trades are whose.',
     'A new vault trades every Pons coin, whether it is paired with ETH, with dollars, or with a stock like NVDA, COST or MSFT, and coins still on their launch curve too. You pay in ETH and get ETH back. The steps in between happen in one trade.',

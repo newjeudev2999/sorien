@@ -71,6 +71,6 @@ The ferry leaves when it's due and someone has the site open, or at the daily ch
 - The agent runs in the browser tab.
 - A ferry ticket is remembered only on the device that boarded.
 - Only Pons coins can be traded. Other tokens on Robinhood Chain aren't listed.
-- The terminal is closed on phones for now, while a new layout for them is tested.
+- On phones you can deposit, trade, withdraw, send and join the competition. Quiet orders, exit plans and the agent still have to be started on a computer, because they need the page to stay open.
 - The first vault, at `0xCC8cDe5692e5aB4F24153C14F195895a3e62b150`, is replaced. People can still withdraw from it.
 - Prices, charts and trade history come from GeckoTerminal and the chain's explorer. If they are down, the lists stop moving but the vault still works.
