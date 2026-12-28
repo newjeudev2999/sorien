@@ -60,6 +60,8 @@ const slot = (n: number) => (n ? 10 + n * 2 : 0), own = (k: string, n: number) =
 const sleep = (ms: number) => new Promise(r => setTimeout(r, ms))
 export const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase()
 
+/** An amount as it reads in the activity list. */
+const brief = (n: bigint) => Number(formatEther(n)).toLocaleString('en-US', { notation: 'compact', maximumSignificantDigits: 4 })
 class Store {
   cfg!: Config; pub!: PublicClient; chain: Chain | null = null
   coins: Coin[] = []; coin: Coin | null = null; coinsError = ''
@@ -486,7 +488,7 @@ class Store {
     if (buy && isFake(coin)) throw new Error(FAKE)
     const k = coin.address.toLowerCase(), c0 = this.bal(n, coin.address), h0 = this.bal(n, ETH)
     try { await this.swap(this.acct(n).main.owner, coin.address, buy, amount, slip, say) } finally { this.record(k, this.bal(n, coin.address) - c0, this.bal(n, ETH) - h0, n) }
-    const dc = this.bal(n, coin.address) - c0, de = this.bal(n, ETH) - h0; if (this.mine[n]?.in) void this.count(n).catch(() => {}); return (buy ? { got: dc, paid: amount } : { got: de, paid: -dc }) as Moved
+    const dc = this.bal(n, coin.address) - c0, de = this.bal(n, ETH) - h0; this.say(buy ? `Bought ${brief(dc)} ${coin.symbol} for ${brief(amount)} ETH` : `Sold ${brief(-dc)} ${coin.symbol} for ${brief(de)} ETH`, n); if (this.mine[n]?.in) void this.count(n).catch(() => {}); return (buy ? { got: dc, paid: amount } : { got: de, paid: -dc }) as Moved
   })
   /** Updates what a coin cost you from how the balances moved. A sell takes its share of the cost and books the rest as profit or loss. */
   private record(k: string, dCoin: bigint, dEth: bigint, n: number) {
@@ -512,7 +514,7 @@ class Store {
   withdraw = (size: bigint, recipient: Hex, ferry: boolean) => this.run(async say => {
     const n = this.bag, me = this.acct(n).main.owner; await this.gather(me, size + (this.info?.fees.ride ?? 0n), say)
     const { r, nullifiers } = await this.submit(me, ETH, { kind: 'withdraw', amount: size, recipient }, ferry ? '/board' : '/relay', say)
-    if (ferry) { this.allTickets.unshift({ bag: n, id: r.ticket, size: formatEther(size), to: recipient, nullifiers, state: 'waiting' }); disk.set('tickets', this.allTickets); await this.refresh() } else await this.settle()
+    if (ferry) { this.allTickets.unshift({ bag: n, id: r.ticket, size: formatEther(size), to: recipient, nullifiers, state: 'waiting' }); disk.set('tickets', this.allTickets); await this.refresh() } else { await this.settle(); this.say(`Withdrew ${brief(size)} ETH to ${recipient.slice(0, 6)}…${recipient.slice(-4)}`, n) }
   })
   /** Takes out everything. Pieces worth less than the fee to join them stay behind. */
   withdrawAll = (recipient: Hex) => this.run(async say => {
