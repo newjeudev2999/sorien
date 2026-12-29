@@ -2,7 +2,7 @@ import { RP_ID, TOKEN } from './site'
 import type { Board, ContestCfg, Me } from './contest'
 import { FAKE, isFake, isOurs, worse } from './guard'
 import { useSyncExternalStore } from 'react'
-import { createPublicClient, createWalletClient, defineChain, formatEther, http, encodeAbiParameters, isAddress, keccak256, parseAbiItem, concat, toHex, type Hex, type PublicClient } from 'viem'
+import { hexToBytes, createPublicClient, createWalletClient, defineChain, formatEther, http, encodeAbiParameters, isAddress, keccak256, parseAbiItem, concat, toHex, type Hex, type PublicClient } from 'viem'
 import { hottest, createMarket, openAll, usable } from './market'
 import { cut, nextLeg, RETRY, shrink, sold, stopAt, type Exit } from './exits'
 import { GONE, LATE, limit, split, waits, type Quiet } from './quiet'
@@ -62,6 +62,12 @@ export const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase(
 
 /** An amount as it reads in the activity list. */
 const brief = (n: bigint) => Number(formatEther(n)).toLocaleString('en-US', { notation: 'compact', maximumSignificantDigits: 4 })
+/** ETH left at a link. Its key is worked out from your passkey, so you can take an unopened one back from any device. */
+export type Gift = { i: number; amount: string; at: number; state: 'making' | 'waiting' | 'opened' | 'back' }
+export type GiftIn = { key: Hex; state: 'looking' | 'none' | 'ready' | 'gone'; amount: bigint; own: boolean; fresh: boolean }
+/** The key sits after the # of the link. Browsers never send that part to a server. */
+const giftLink = (key: Hex) => `${/(^|\.)sorien\.xyz$/.test(location.hostname) ? 'https://alpha.sorien.xyz' : location.origin}/gift#${btoa(String.fromCharCode(...hexToBytes(key))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')}`
+const giftAt = (): Hex | null => { try { const k = /^\/gift\/?$/.test(location.pathname) ? /^#([\w-]{43})$/.exec(location.hash)?.[1] : null; return k ? toHex(Uint8Array.from(atob(k.replace(/-/g, '+').replace(/_/g, '/')), c => c.charCodeAt(0))) : null } catch { return null } }
 class Store {
   cfg!: Config; pub!: PublicClient; chain: Chain | null = null
   coins: Coin[] = []; coin: Coin | null = null; coinsError = ''
@@ -289,7 +295,7 @@ class Store {
   }
   accounts() { return this.seed ? this.acct(this.bag) : null }
   /** The balance a signer spends from. */
-  private notesOf(s: Signer) { for (const { n } of this.bags) { const a = this.acct(n); if (s.view.account === a.main.view.account) return this.purse[n]?.notes ?? []; if (s.view.account === a.agent.view.account) return this.purse[n]?.pocket ?? [] } return [] }
+  private notesOf(s: Signer) { for (const { n } of this.bags) { const a = this.acct(n); if (s.view.account === a.main.view.account) return this.purse[n]?.notes ?? []; if (s.view.account === a.agent.view.account) return this.purse[n]?.pocket ?? [] } return this.chain?.notes(s.view) ?? [] }
   private bal(n: number, token: Hex) { return this.balance(token, this.purse[n]?.notes ?? []) }
 
   // ---------- several accounts ----------
@@ -375,7 +381,7 @@ class Store {
         const free = (v: View) => this.chain!.notes(v).filter(n => !held.size || !held.has(String(nullifierOf(n, v.nullKey))))
         this.purse = Object.fromEntries(bags.map(a => [a.n, { notes: free(a.main.view), pocket: free(a.agent.view) }]))
       }
-      this.synced = true; void this.keepHeld().catch(() => {}); for (const b of bags) if (!this.boxes[b.n]) void this.box(b.n).catch(() => {}); void this.findBags().catch(() => { this.looked = null })
+      this.synced = true; void this.checkGifts().catch(() => {}); void this.keepHeld().catch(() => {}); for (const b of bags) if (!this.boxes[b.n]) void this.box(b.n).catch(() => {}); void this.findBags().catch(() => { this.looked = null })
     // One dropped request is normal, on a phone most of all. It only says so when the chain has been out of reach for a while.
     } catch { if (++this.misses >= 4) this.syncError = 'Can’t reach Robinhood Chain right now. Your money is safe, and this keeps trying.' }
     this.bump(); await info
@@ -406,14 +412,15 @@ class Store {
   private use(out: ArrayBuffer) {
     const seed = keccak256(concat([toHex(new Uint8Array(out)), toHex('sorien.seed.v1')]))
     this.seed = seed; session.set(seed); this.hasPasskey = true; try { localStorage.setItem('sorien.passkey', '1') } catch { /* private mode */ }
+    if (this.giftIn) this.giftIn.state = 'looking'
     this.synced = false; this.boxes = {}; this.opened = false; this.looked = null; this.loadBags(); this.bump(); void this.refresh()
   }
   /** Closes the account in this tab. The passkey opens it again. */
   lock() { this.seed = null; session.set(null); this.purse = {}; this.synced = false; this.bump() }
   forget() {
     session.set(null); this.hasPasskey = false; try { localStorage.removeItem('sorien.passkey') } catch { /* private mode */ }
-    this.seed = null; this.purse = {}; this.books = {}; this.plans = {}; this.logs = {}; this.quiet = null; this.exits = []; this.allTickets = []
-    for (const k of ['seed', 'quiet', 'exits', 'tickets', 'bags', 'bag', 'kept']) disk.set(k, null)
+    this.seed = null; this.purse = {}; this.books = {}; this.plans = {}; this.logs = {}; this.quiet = null; this.exits = []; this.allTickets = []; this.gifts = []; this.giftsFor = null
+    for (const k of ['seed', 'quiet', 'exits', 'tickets', 'bags', 'bag', 'kept', 'gifts']) disk.set(k, null)
     this.kept = {}
     for (let n = 0; n < MAX_BAGS; n++) for (const k of ['rules', 'log', 'box', 'basis']) disk.set(own(k, n), null)
     this.bags = [{ n: 0, name: 'Main' }]; this.bag = 0; this.opened = false; this.bump()
@@ -429,7 +436,7 @@ class Store {
     w.postMessage(input)
   })
   private async submit(signer: Signer, token: Hex, action: Action, path: '/relay' | '/board', say: (s: string) => void, all = false) {
-    say('Getting ready'); await this.refresh()
+    say('Getting ready'); await this.refresh(); await this.chain!.prepare(signer.view)
     if (!this.info) throw new Error('The relayer is not answering. Your balance is safe, try again in a minute.')
     const fee = path === '/board' ? this.info.fees.ride : this.info.fees.trade
     const notes = this.notesOf(signer)
@@ -526,6 +533,56 @@ class Store {
     }
     await this.submit(me, ETH, { kind: 'withdraw', amount: 0n, recipient }, '/relay', say, true); await this.settle()
   })
+  // ---------- gifts ----------
+  /** A gift is a private send to a small account whose key is in the link. Whoever opens the link first moves it to their own. */
+  gifts: Gift[] = []; giftIn: GiftIn | null = null
+  private giftKeys = new Map<string, Signer>(); private giftsFor: Hex | null = null
+  private giftKey(i: number) { return keccak256(concat([this.seed!, toHex(`sorien.gift.${(this.chain!.domain ?? "").toLowerCase()}.${i}`)])) }
+  private giftSigner(key: Hex) { let a = this.giftKeys.get(key); if (!a) this.giftKeys.set(key, (a = deriveAccount(keccak256(concat([key, toHex('sorien.gift.v1')])), 0).owner)); return a }
+  private saveGifts() { disk.set('gifts', { of: this.whoOf(0), list: this.gifts }); this.bump() }
+  giftUrl(g: Gift) { return giftLink(this.giftKey(g.i)) }
+  /** What goes in on top, so opening it costs the other person nothing. */
+  get giftFee() { return ((this.info?.fees.trade ?? 0n) * 3n) / 2n }
+  readGift = () => { const key = giftAt(); if (key && key !== this.giftIn?.key) { this.giftIn = { key, state: 'looking', amount: 0n, own: false, fresh: !this.seed }; this.bump(); if (this.synced) void this.checkGifts().catch(() => {}) } }
+  leaveGift = () => { this.giftIn = null; history.replaceState(null, '', /^alpha\./.test(location.hostname) ? '/' : '/#app'); this.bump() }
+  private left_(key: Hex) { const v = this.giftSigner(key).view; return this.chain!.notes(v).filter(n => same(n.token, ETH)).reduce((t, n) => t + n.amount, 0n) }
+  private checking = false
+  private async checkGifts() {
+    if (this.checking || !this.chain || this.old) return; this.checking = true
+    try {
+      const seed = this.seed, look = async (key: Hex) => { const v = this.giftSigner(key).view; await this.chain!.prepare(v); return { used: this.chain!.used(v), left: this.left_(key) } }
+      if (seed && this.giftsFor !== seed) {
+        const d = disk.get<{ of: string; list: Gift[] } | null>('gifts', null); this.gifts = d?.of === this.whoOf(0) ? d.list : []; this.giftsFor = seed
+        // A new device has no list. The links come from the passkey, so the ones never opened are found again on the chain.
+        for (let i = 0, miss = 0; miss < 3; i++) { if (this.gifts.some(g => g.i === i)) { miss = 0; continue } const r = await look(this.giftKey(i)); if (this.seed !== seed) return; if (!r.used) { miss++; continue } miss = 0; this.gifts.push({ i, amount: String(r.left > this.giftFee ? r.left - this.giftFee : r.left), at: 0, state: r.left > 0n ? 'waiting' : 'opened' }) }
+        this.gifts.sort((a, b) => b.i - a.i); this.saveGifts()
+      }
+      let moved = false
+      for (const g of seed ? this.gifts : []) if (g.state === 'waiting' || g.state === 'making') { const r = await look(this.giftKey(g.i)); if (this.seed !== seed) return; const to = r.left > 0n ? 'waiting' : r.used ? 'opened' : g.state; if (to !== g.state && !(g.state === 'making' && this.step)) { g.state = to; moved = true } }
+      if (moved) this.saveGifts()
+      const x = this.giftIn; if (x && !this.step) { const r = await look(x.key), fee = this.info?.fees.trade ?? 0n; x.amount = r.left > fee ? r.left - fee : 0n; x.state = this.seed && this.giftsFor !== this.seed ? 'looking' : x.amount > 0n ? 'ready' : r.used ? 'gone' : 'none'; x.own = !!this.seed && this.gifts.some(g => this.giftKey(g.i) === x.key); this.bump() }
+    } finally { this.checking = false }
+  }
+  /** Leaves ETH at a new link. The entry is saved before the money moves, so a closed tab can't lose it. */
+  makeGift = (amount: bigint) => this.run(async say => {
+    if (this.old) throw new Error('This is the previous vault. Make gifts from the new one.')
+    const me = this.accounts()!.main.owner, n = this.bag, all = amount + this.giftFee, seed = this.seed
+    if (this.giftsFor !== seed) throw new Error('Still reading your balance. Try again in a moment.')
+    let i = this.gifts.reduce((t, g) => Math.max(t, g.i + 1), 0); for (; ; i++) { const v = this.giftSigner(this.giftKey(i)).view; await this.chain!.prepare(v); if (!this.chain!.used(v)) break }
+    const key = this.giftKey(i), g: Gift = { i, amount: String(amount), at: Date.now(), state: 'making' }; await this.gather(me, all + (this.info?.fees.trade ?? 0n), say)
+    this.gifts = [g, ...this.gifts]; this.saveGifts()
+    let sent = false
+    try { await this.submit(me, ETH, { kind: 'send', amount: all, to: this.giftSigner(key).view }, '/relay', say); sent = true; await this.settle() }
+    finally { const v = this.giftSigner(key).view; await this.chain!.prepare(v); if (sent || this.chain!.used(v)) g.state = 'waiting'; else this.gifts = this.gifts.filter(x => x !== g); this.saveGifts() }
+    this.say(`Made a gift of ${brief(amount)} ETH`, n); return g
+  })
+  private async pull(key: Hex, say: (s: string) => void) {
+    const from = this.giftSigner(key), n = this.bag, h0 = this.bal(n, ETH)
+    await this.chain!.sync(); await this.chain!.prepare(from.view); if (this.left_(key) === 0n) throw new Error(this.chain!.used(from.view) ? 'This one has already been opened.' : 'The ETH hasn’t arrived at this link yet. Try again in a moment.')
+    await this.submit(from, ETH, { kind: 'send', amount: 0n, to: this.acct(n).main.view }, '/relay', say, true); await this.settle(); return this.bal(n, ETH) - h0
+  }
+  openGift = () => this.run(async say => { const x = this.giftIn!, g = this.gifts.find(g => this.giftKey(g.i) === x.key), got = await this.pull(x.key, say); if (g) { g.state = 'back'; this.saveGifts() } this.say(`${g ? 'Took back' : 'Opened'} a gift of ${brief(got)} ETH`, this.bag); return got })
+  takeBack = (g: Gift) => this.run(async say => { const got = await this.pull(this.giftKey(g.i), say); g.state = 'back'; this.saveGifts(); this.say(`Took back a gift of ${brief(got)} ETH`, this.bag); return got })
   get sorienAddress() { const a = this.accounts(); return a ? toAddress(a.main.view) : '' }
 
   // ---------- deposits ----------
@@ -752,6 +809,7 @@ const ERR: Record<string, string> = {
   TooFast: 'The vault lets only so much leave each hour, to keep everyone safe. Try a smaller amount, or the same again in a little while. Nothing was spent.',
 }
 export const store = new Store()
+store.readGift(); addEventListener('hashchange', store.readGift)
 export const useStore = () => { useSyncExternalStore(store.subscribe, () => store.v); return store }
 
 // ---------- how easy is this withdrawal to trace? ----------

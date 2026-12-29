@@ -3,6 +3,11 @@ import { Seal, Wordmark } from './brand'
 
 /** What shipped, newest first. Only things that are live. */
 export const LOG: [day: string, title: string, items: string[]][] = [
+  ['2026-12-29', 'Gift links', [
+    'You can leave ETH at a link. Whoever opens it first signs in with a face or fingerprint, and the ETH is theirs, already inside Sorien and ready to trade.',
+    'The key is in the part of the link that browsers never send to a server. On chain, a gift looks like any other private send.',
+    'Links nobody has opened can be taken back, even from another device, because they come from your passkey.',
+  ]],
   ['2026-12-28', 'Sorien on your phone', [
     'The terminal now works on phones, with its own layout: coins, the competition and your wallet along the bottom, and Buy and Sell always within reach.',
     'Deposits, trades, withdrawals, private sends and the leaderboard all work there. Quiet orders, exit plans and the agent still start on a computer.',

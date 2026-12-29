@@ -12,7 +12,9 @@ import { FAKE, isFake, isOurs, worse } from './guard'
 import { APP_URL } from './site'
 import type { Quiet } from './quiet'
 import { nextLeg, stopAt, type Exit } from './exits'
-import { type Moved, SIZES, passkeysWork, same, store, trace, useStore, type Coin, type Holder, type Rules, type Sort, type Trade } from './store'
+import hat from './art/hat.webp'
+import coinPic from './art/gift-coin.webp'
+import { type Gift, type Moved, SIZES, passkeysWork, same, store, trace, useStore, type Coin, type Holder, type Rules, type Sort, type Trade } from './store'
 
 const usd = (n: number) => (n === 0 ? '$0' : n >= 1e6 ? `$${(n / 1e6).toFixed(2)}M` : n >= 1e3 ? `$${(n / 1e3).toFixed(1)}K` : `$${n.toFixed(n < 1 ? 4 : 2)}`)
 const num = (n: number) => (n >= 1e6 ? `${(n / 1e6).toFixed(2)}M` : n >= 1e3 ? `${(n / 1e3).toFixed(1)}K` : n >= 1 ? n.toFixed(2) : String(Number(n.toPrecision(3))))
@@ -777,15 +779,17 @@ function Switcher({ go }: { go: (t: (typeof TABS)[number]) => void }) {
   </div>
 }
 /** Names, moving ETH between your own accounts, and taking an empty one off the list. */
-const DO: Record<string, ReactNode> = { move: <path d="M4 9h13l-4-4M20 15H7l4 4" />, send: <path d="M20 4 3 11l7 3 3 7z" />, recv: <path d="M12 4v11m0 0-4-4m4 4 4-4M5 20h14" />, new: <path d="M12 5v14M5 12h14" /> }
+const DO: Record<string, ReactNode> = { move: <path d="M4 9h13l-4-4M20 15H7l4 4" />, send: <path d="M20 4 3 11l7 3 3 7z" />, gift: <path d="M4 10h16v10H4zM3 6.500h18V10H3zM12 6.500V20M12 6.500C9 6.500 7.500 5.500 7.500 4S11 2.500 12 6.500c1-4 4.500-4 4.500-2.500S15 6.500 12 6.500" />, recv: <path d="M12 4v11m0 0-4-4m4 4 4-4M5 20h14" />, new: <path d="M12 5v14M5 12h14" /> }
 /** One account as a glass card. The ribs come from the account's own key, so every account looks different and looks the same on every device. */
 function Card({ n, name, bal, front, more, children }: { n: number; name: string; bal: string; front?: boolean; more?: ReactNode; children?: ReactNode }) {
   const s = useStore(), ribs = useMemo(() => store.face(n), [n, s.seed])
   const inner = <><span className="rb" aria-hidden="true">{ribs.map((x, i) => <i key={i} style={{ opacity: .1 + (x >> 4) / 20, flex: .5 + (x & 15) / 11 }} />)}</span><span className="ac-t"><Seal s={26} /><b>{name}</b>{more ?? <em className="money">{bal}</em>}</span>{children}</>
   return front ? <div className="ac front" data-n={n % 5}>{inner}</div> : <button className="ac" data-n={n % 5} aria-label={`Switch to ${name}`} onClick={() => store.useBag(n)}>{inner}</button>
 }
+/** Opens the account page straight on one of its tools. */
+let first = ''
 function Account() {
-  const s = useStore(), a = useAction(), [act, setAct] = useState(''), [sure, setSure] = useState(false), others = s.bags.filter(b => b.n !== s.bag), me = s.bagName(s.bag)
+  const s = useStore(), a = useAction(), [act, setAct] = useState(() => { const x = first; first = ''; return x }), [sure, setSure] = useState(false), others = s.bags.filter(b => b.n !== s.bag), me = s.bagName(s.bag)
   const [name, setName] = useState(me), [fresh, setFresh] = useState(''), [to, setTo] = useState(''), [v, setV] = useState(''), [pickTo, setPickTo] = useState(others[0]?.n ?? 0), dest = others.some(b => b.n === pickTo) ? pickTo : others[0]?.n, [ok, setOk] = useState(false)
   const k = s.coins.find(c => c.quote?.usd)?.quote.usd ?? 0, show = (e: number) => (k ? fiat(e * k) : `${num(e)} ETH`), bal = (n: number) => (s.synced ? show(s.worth(n)) : '…'), w = toWei(v), fee = s.info?.fees.trade ?? 0n, short_ = w > s.balance(ETH) - fee, total = s.bags.reduce((t, b) => t + s.worth(b.n), 0), mine = bal(s.bag)
   const go = (x: string) => { a.clear(); setV(''); setAct(act === x ? '' : x) }
@@ -794,7 +798,7 @@ function Account() {
     <div className="wall">{others.map(b => <Card key={b.n} n={b.n} name={b.name} bal={bal(b.n)} />)}
       <Card n={s.bag} name={me} bal={mine} front more={<button aria-expanded={act === 'name'} onClick={() => { setName(me); go('name') }}>Rename</button>}>
         <p className="money" style={{ fontSize: `${Math.min(3.1, 27 / Math.max(mine.length, 5))}rem` }}>{mine}</p><button className="ac-a" onClick={() => { void copy(s.sorienAddress); setOk(true); setTimeout(() => setOk(false), 1400) }}>{ok ? 'Address copied' : `${s.sorienAddress.slice(0, 13)}…${s.sorienAddress.slice(-4)}`}</button></Card></div>
-    <div className="tls">{([['move', 'Move'], ['send', 'Send'], ['recv', 'Receive'], ['new', 'New']] as const).map(([x, l]) => <button key={x} aria-expanded={act === x} onClick={() => go(x)}><i><svg viewBox="0 0 24 24" aria-hidden="true">{DO[x]}</svg></i>{l}</button>)}</div>
+    <div className="tls">{([['move', 'Move'], ['send', 'Send'], ['gift', 'Gift'], ['recv', 'Receive'], ['new', 'New']] as const).map(([x, l]) => <button key={x} aria-expanded={act === x} onClick={() => go(x)}><i><svg viewBox="0 0 24 24" aria-hidden="true">{DO[x]}</svg></i>{l}</button>)}</div>
     {act && <div className="a-do" key={act}>
       {act === 'name' && <form onSubmit={e => { e.preventDefault(); store.nameBag(s.bag, name); setAct('') }}><label className="field"><span>Name, only on this device</span><span className="in"><input autoFocus maxLength={20} value={name} onChange={e => setName(e.target.value)} /></span></label><button className="go" type="submit" disabled={!name.trim() || name.trim() === me}>Save name</button>
         {s.bag > 0 && <button type="button" className="quiet" onClick={() => a.go(() => store.dropBag(s.bag), '')}>Take {me} off the list</button>}</form>}
@@ -803,6 +807,7 @@ function Account() {
         : <><p className="note">You need a second account to move ETH into.</p><button className="go" onClick={() => go('new')}>Add an account</button></>)}
       {act === 'send' && <><label className="field"><span>Their Sorien address</span><span className="in"><input value={to} onChange={e => setTo(e.target.value.trim())} placeholder="sorien2…" /></span></label>{amount('Amount')}
         <button className="go" disabled={!!s.step || !w || !to || short_} onClick={() => a.go(() => store.sendTo(to, w), 'Sent.')}>{s.step ? <Busy k="send">Sending</Busy> : w && short_ ? 'Not enough ETH' : 'Send privately'}</button><p className="note">Neither of you, nor the amount, shows on chain.</p></>}
+      {act === 'gift' && <GiftBox />}
       {act === 'recv' && <><p className="note">Share this to get paid privately by anyone on Sorien.</p><button className="go" onClick={() => { void copy(s.sorienAddress); setOk(true); setTimeout(() => setOk(false), 1400) }}>{ok ? 'Copied' : 'Copy my Sorien address'}</button><button className="quiet" onClick={() => tab('Deposit')}>Coming from a normal wallet? Deposit</button></>}
       {act === 'new' && <form onSubmit={e => { e.preventDefault(); void a.go(async () => { store.addBag(fresh) }, '') }}><label className="field"><span>Name it</span><span className="in"><input autoFocus maxLength={20} value={fresh} placeholder="Long term" onChange={e => setFresh(e.target.value)} /></span></label><button className="go" type="submit">Add account</button><p className="note">It gets its own balance, record and orders, behind this same passkey.</p></form>}
       {a.say}</div>}
@@ -813,6 +818,38 @@ function Account() {
 }
 
 
+/** ETH in a link. You pick an amount, and whoever opens the link first has it. */
+const GIFTS = ['0.005', '0.01', '0.02', '0.05']
+function GiftBox() {
+  const s = useStore(), a = useAction(), [v, setV] = useState('0.005'), [made, setMade] = useState<Gift | null>(null), [ok, setOk] = useState(-1), [sure, setSure] = useState(-1), w = toWei(v), cost = w + s.giftFee + (s.info?.fees.trade ?? 0n), poor = s.synced && cost > s.balance(ETH), tiny = w > 0n && w < parseEther('0.001')
+  const eth = (x: string) => `${num(Number(formatEther(BigInt(x))))} ETH`, words = (g: Gift) => `I left you ${eth(g.amount)} on Sorien. Whoever opens this first gets it.`
+  const take = (g: Gift) => { void copy(s.giftUrl(g)); setOk(g.i); setTimeout(() => setOk(-1), 1600) }, share = (g: Gift) => navigator.share?.({ text: words(g), url: s.giftUrl(g) }).catch(() => {})
+  const list = s.gifts.filter(g => g !== made && g.state !== 'back' && g.amount !== '0')
+  return <div className="gifts">
+    {made ? <div className="gmade"><img src={hat} alt="" /><h3>{eth(made.amount)} is under the hat.</h3><p>This link is the money. Whoever opens it first gets it, so send it in a private chat.</p>
+      <button className="go" onClick={() => take(made)}>{ok === made.i ? 'Copied' : 'Copy the link'}</button>{'share' in navigator && <button className="go alt" onClick={() => void share(made)}>Share it</button>}<button className="quiet" onClick={() => setMade(null)}>Make another</button></div>
+      : <><div className="chips" role="group" aria-label="Amount">{GIFTS.map(x => <button key={x} aria-pressed={v === x} onClick={() => setV(x)}>{x}</button>)}</div>
+        <label className="field"><span>They get</span><span className="in"><input inputMode="decimal" value={v} onChange={e => setV(e.target.value)} /><b>ETH</b></span></label>
+        <button className="go" disabled={!!s.step || !w || poor || tiny || !s.synced} onClick={() => a.go(async () => setMade(await store.makeGift(w)), '')}>{s.step ? <Busy k="send">Making the link</Busy> : tiny ? 'At least 0.001 ETH' : w && poor ? 'Not enough ETH' : 'Make the link'}</button>
+        <p className="note">They open it with their face or fingerprint and can trade straight away. You pay {num(Number(formatEther(cost)))} ETH in all, and that covers their fee for opening it.</p></>}
+    {a.say}
+    {list.length > 0 && <ul className="glist">{list.slice(0, 12).map(g => <li key={g.i}><span><b>{eth(g.amount)}</b><small>{g.state === 'opened' ? 'Opened' : g.state === 'making' ? 'On its way' : 'Not opened yet'}</small></span>
+      {g.state === 'waiting' && <><button onClick={() => take(g)}>{ok === g.i ? 'Copied' : 'Copy'}</button><button className={sure === g.i ? 'sure' : ''} disabled={!!s.step} onClick={() => (sure === g.i ? (setSure(-1), a.go(() => store.takeBack(g), 'It’s back in your account.')) : setSure(g.i))}>{sure === g.i ? 'Tap again' : 'Take back'}</button></>}</li>)}</ul>}
+  </div>
+}
+/** What someone sees after following a gift link and signing in. The hat lifts when the ETH is really theirs. */
+function GiftOpen() {
+  const s = useStore(), x = s.giftIn!, [err, setErr] = useState(''), [got, setGot] = useState<bigint | null>(null), went = useRef(false), a = num(Number(formatEther(got ?? x.amount)))
+  const open = () => { setErr(''); store.openGift().then(setGot).catch(e => setErr((e as Error).message)) }
+  // Someone who just signed in to open it has already said yes. Anyone who was signed in before is asked first.
+  useEffect(() => { if (x.fresh && x.state === 'ready' && !x.own && s.synced && !went.current && !s.step) { went.current = true; open() } }, [x.state, s.synced, s.step])
+  const busy = !!s.step && got == null, st = got != null ? 'done' : busy ? 'busy' : x.state
+  return <div className={`gopen ${st}`} role="dialog" aria-modal="true" aria-label="A gift"><div className="gstage" aria-hidden="true"><i /><img className="gcoin" src={coinPic} alt="" /><img className="ghat" src={hat} alt="" /></div>
+    <h1>{st === 'done' ? (x.own ? <>{a} ETH<br />is back.</> : <>{a} ETH<br />is yours.</>) : st === 'busy' ? <>Lifting<br />the hat.</> : st === 'ready' ? (x.own ? <>You left<br />this one.</> : <>{a} ETH<br />is under here.</>) : st === 'gone' ? <>Someone got<br />here first.</> : st === 'none' ? <>Nothing here<br />yet.</> : <>Looking under<br />the hat.</>}</h1>
+    <p>{st === 'done' ? (x.own ? 'The link is empty now.' : 'It’s already inside Sorien, so you can trade with it right now.') : st === 'busy' ? 'Your device is making a private proof. Keep this page open for a few seconds.' : st === 'ready' ? (x.own ? `There’s ${a} ETH in it. Send the link to someone, or take it back.` : 'It goes straight into your private balance.') : st === 'gone' ? 'This link has already been opened. Ask whoever sent it for a new one.' : st === 'none' ? 'The gift may still be on its way. This page keeps checking.' : 'One moment.'}</p>
+    {err && <p className="note bad" role="alert">{err}</p>}
+    {st === 'done' ? <button className="go" onClick={() => { store.leaveGift(); tab('Trade') }}>{x.own ? 'Back to Sorien' : 'Start trading'}</button> : st === 'ready' ? <><button className="go" onClick={open}>{x.own ? 'Take it back' : 'Take it'}</button><button className="quiet" onClick={() => store.leaveGift()}>{x.own ? 'Leave it for them' : 'Not now'}</button></> : st === 'gone' || st === 'none' ? <button className="go" onClick={() => store.leaveGift()}>Go to Sorien</button> : null}</div>
+}
 /** The vault at a glance, in the header: when the next ferry leaves, how full the vault is, and the fee. */
 
 const TABS = ['Trade', 'Deposit', 'Withdraw', 'Agent', 'Account'] as const
@@ -822,9 +859,9 @@ void store.start()
 /** The door. Nothing of the terminal is drawn until someone is signed in, however they got here. Locking brings them back to it. */
 /** The door stays a moment after you're through it, and you walk into the light. */
 export default function Entry() {
-  const small = useMedia('(max-width:820px)'), inside = !!useStore().seed, [through, setThrough] = useState(inside)
+  const small = useMedia('(max-width:820px)'), st = useStore(), inside = !!st.seed, gift = !!st.giftIn, [through, setThrough] = useState(inside)
   useEffect(() => { if (!inside) { setThrough(false); return } const t = setTimeout(() => setThrough(true), 950); return () => clearTimeout(t) }, [inside])
-  return <>{inside && (small ? <Phone /> : <Terminal />)}{(!inside || !through) && <Enter opening={inside} />}</>
+  return <>{inside && (small ? <Phone /> : <Terminal />)}{inside && gift && <GiftOpen />}{(!inside || !through) && <Enter opening={inside} />}</>
 }
 /** Signing in, behind the painted door. A tap made while this file was still downloading is carried out as soon as it can be. */
 function Enter({ opening }: { opening: boolean }) {
@@ -832,7 +869,7 @@ function Enter({ opening }: { opening: boolean }) {
   const run = (kind: 'new' | 'in') => { setErr(''); setBusy(kind); (kind === 'new' ? store.createPasskey() : store.signIn()).then(() => tab('Trade')).catch(e => setErr((e as Error).message)).finally(() => setBusy('')) }
   useEffect(() => { const g = globalThis as { __knock?: { kind: 'new' | 'in'; at: number } }, k = g.__knock; if (k && Date.now() - k.at < 4000 && (k.kind === 'in' || s.chain)) { g.__knock = undefined; run(k.kind) } }, [!!s.chain])
   const back = useRef(s.hasPasskey); if (!opening) back.current = s.hasPasskey // the words don't change while you walk through
-  return <Door back={back.current} busy={busy} off={!s.chain} opening={opening} go={run} notes={<>{!passkeysWork() && <p className="note bad">This browser has no passkeys. Try an up-to-date Safari, Chrome or Edge.</p>}{err && <p className="note bad" role="alert">{err}</p>}</>} />
+  return <Door gift={s.giftIn?.state === 'gone' ? 'gone' : !s.giftIn || s.giftIn.state === 'none' ? 'none' : s.giftIn && s.giftIn.amount > 0n ? num(Number(formatEther(s.giftIn.amount))) : undefined} back={back.current} busy={busy} off={!s.chain} opening={opening} go={run} notes={<>{!passkeysWork() && <p className="note bad">This browser has no passkeys. Try an up-to-date Safari, Chrome or Edge.</p>}{err && <p className="note bad" role="alert">{err}</p>}</>} />
 }
 /** Hides everything you own, for streams, screenshots and people behind you. It stays on until you turn it off. */
 const streamPref = local<boolean>('stream', false)
@@ -895,7 +932,7 @@ function Phone() {
       {at === 'wallet' && <div className="p-scroll side" key={s.bag}><Wallet go={go} open={() => open('coin')} />{s.myQuiet && <QuietCard q={s.myQuiet} />}{s.myExits.map(p => <ExitCard key={p.id} p={p} />)}
         <div className="card p-act"><h2>Activity</h2><Positions view="act" go={go} /></div>
         {Object.values(s.basis).some(b => (b.out ?? 0n) > 0n) && <div className="card p-act"><h2>Your record</h2><Positions view="rec" go={go} /></div>}
-        <div className="card p-set"><button onClick={() => open('Account')}><span><b>Accounts and sending</b><small>Move ETH, get paid privately, lock Sorien</small></span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7" /></svg></button>
+        <div className="card p-set">{!s.old && <button onClick={() => { first = 'gift'; open('Account') }}><span><b>Gift ETH with a link</b><small>Your friend opens it and starts trading</small></span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7" /></svg></button>}<button onClick={() => open('Account')}><span><b>Accounts and sending</b><small>Move ETH, get paid privately, lock Sorien</small></span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7" /></svg></button>
           <button role="switch" aria-checked={stream} onClick={() => setStream(!stream)}><span><b>Hide what I own</b><small>Blurs your balances on this screen</small></span><i /></button>
           <div><b>Look</b><span className="seg" role="group" aria-label="Appearance">{MODES.map(m => <button key={m} aria-pressed={mode === m} onClick={() => theme.set(m)}>{m[0].toUpperCase() + m.slice(1)}</button>)}</span></div></div></div>}
     </main>
